@@ -1292,7 +1292,7 @@ const GUTM={flesh:new THREE.MeshPhysicalMaterial({map:FLESH,bumpMap:FLESH,bumpSc
   cap:new THREE.MeshPhysicalMaterial({map:CAPTEX,bumpMap:CAPTEX,bumpScale:3,roughness:.4,clearcoat:1,clearcoatRoughness:.1,side:THREE.DoubleSide}),
   gut:new THREE.MeshPhysicalMaterial({color:0xb86a6a,roughness:.3,clearcoat:1,clearcoatRoughness:.08,bumpMap:FLESH,bumpScale:1.2,sheen:.5,sheenColor:0xff8080}),
   bone:new THREE.MeshStandardMaterial({color:0xe2d6bf,roughness:.55,bumpMap:FLESH,bumpScale:.4}),
-  blood:SPLAT_T.map(t=>new THREE.MeshPhysicalMaterial({color:0x3a0003,alphaMap:t,transparent:true,roughness:.06,clearcoat:1,clearcoatRoughness:.03,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}))};
+  blood:SPLAT_T.map(t=>new THREE.MeshPhysicalMaterial({color:0x520006,alphaMap:t,transparent:true,roughness:.06,clearcoat:1,clearcoatRoughness:.03,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}))};
 function addInsides(g,upper){
   const d=upper?-1:1;   // which way the cut faces
   const cap=new THREE.Mesh(new THREE.CircleGeometry(1,40),GUTM.cap);cap.scale.set(.15,.13,1);cap.rotation.x=d>0?-Math.PI/2:Math.PI/2;cap.position.set(0,d*-.002,.03);g.add(cap);
