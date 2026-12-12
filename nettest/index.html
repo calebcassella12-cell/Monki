@@ -20,5 +20,8 @@ async function pair(label,brokers){
   }catch(e){lines[label]=bad('FAIL '+(e.code||e.message))}
   show();
 }
-setTimeout(async()=>{for(const b of window.__monkiBrokers)await pair(b,[b]);await pair('both servers (what the game uses)',window.__monkiBrokers);lines.done=ok('DONE');show()},300);
+async function probe(u,proto){return new Promise(r=>{const t0=performance.now();let w;try{w=new WebSocket(u,proto)}catch(e){r('throw '+e.message);return}
+  const to=setTimeout(()=>{r('timeout');try{w.close()}catch(e){}},8000);w.onopen=()=>{clearTimeout(to);r('OPEN '+Math.round(performance.now()-t0)+'ms');w.close()};w.onerror=()=>{};w.onclose=e=>{clearTimeout(to);r('closed code '+e.code)}})}
+setTimeout(async()=>{for(const [u,pr] of [['wss://broker.emqx.io:8084/mqtt','mqtt'],['wss://broker.hivemq.com:8884/mqtt','mqtt'],['wss://test.mosquitto.org:8081/mqtt','mqtt'],['wss://public.cloud.shiftr.io','mqtt'],['wss://relay.damus.io',undefined],['wss://ws.postman-echo.com/raw',undefined]]){lines['probe '+u]=await probe(u,pr);show()}
+  for(const b of window.__monkiBrokers)await pair(b,[b]);await pair('both servers (what the game uses)',window.__monkiBrokers);lines.done=ok('DONE');show()},300);
 </script></body></html>
