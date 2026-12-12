@@ -1,11 +1,13 @@
 // Monki web build: gives the game the same "room" API it has inside Claude, backed by
-// free public MQTT servers (EMQX + HiveMQ public brokers). Every message goes through a
+// free public MQTT servers (shiftr.io, EMQX and HiveMQ public brokers). Every message goes through a
 // real server over a secure WebSocket, so players connect from any network (no peer-to-peer,
 // no NAT problems), with no accounts. We talk to two servers at once: if one is down or slow,
 // the other still carries the game. Inside Claude (window.claude exists) this does nothing.
 import mqtt from 'mqtt';
 
+// shiftr.io's public broker is on port 443, which every network allows (some block the others' ports)
 const BROKERS = [
+  'wss://public:public@public.cloud.shiftr.io',
   'wss://broker.emqx.io:8084/mqtt',
   'wss://broker.hivemq.com:8884/mqtt',
 ];
@@ -32,11 +34,12 @@ function makeRoomApi(opts = {}) {
       let myPresence, seq = 0, left = false, onChange = null, onFail = null;
       const changed = () => { try { onChange && onChange() } catch (e) { console.warn(e) } };
 
-      const clients = (opts.brokers || brokerList()).map(url => mqtt.connect(url, {
+      const clients = (opts.brokers || brokerList()).map(raw => { const u = new URL(raw), user = decodeURIComponent(u.username), pass = decodeURIComponent(u.password); u.username = ''; u.password = ''; return mqtt.connect(u.toString(), {
+        ...(user ? {username: user, password: pass} : {}),
         clientId: 'monki_' + me + '_' + Math.random().toString(36).slice(2, 6),
         clean: true, keepalive: 20, reconnectPeriod: 2000, connectTimeout: 10000,
         will: {topic: base + '/bye/' + me, payload: enc.encode('1'), qos: 0, retain: false},
-      }));
+      }) });
 
       const onMsg = (topic, buf) => {
         if (left) return;
