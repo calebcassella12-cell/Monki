@@ -77,7 +77,7 @@ const status=t=>{$('#status').textContent=t};
 const renderer=new THREE.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.setSize(innerWidth,innerHeight);
-renderer.xr.enabled=true;renderer.localClippingEnabled=true;
+renderer.xr.enabled=true;renderer.localClippingEnabled=true;renderer.xr.setFoveation(1);
 renderer.xr.setReferenceSpaceType('local-floor');
 document.body.prepend(renderer.domElement);
 
@@ -87,7 +87,7 @@ const scene=new THREE.Scene();
 const MAP=(()=>{try{return localStorage.getItem('monki-map')==='jungle'?'jungle':'store'}catch(e){return 'store'}})();
 const DARKMAP=MAP==='store';
 scene.background=new THREE.Color(DARKMAP?0x040507:0x9fdcff);
-scene.fog=DARKMAP?new THREE.Fog(0x040507,7,36):new THREE.Fog(0x9fdcff,25,90);
+scene.fog=DARKMAP?new THREE.Fog(0x030406,5,30):new THREE.Fog(0x9fdcff,25,90);
 const HEMI=DARKMAP?new THREE.HemisphereLight(0x6b7a90,0x151515,.22):new THREE.HemisphereLight(0xdff6ff,0x2b4a1a,1.6);scene.add(HEMI);
 const sun=DARKMAP?new THREE.DirectionalLight(0x7f9bc8,.25):new THREE.DirectionalLight(0xfff1c4,1.8);sun.position.set(DARKMAP?5:20,DARKMAP?12:40,DARKMAP?40:10);scene.add(sun);   // in the store: faint moonlight through the front windows
 
@@ -1088,7 +1088,7 @@ function netUpdate(dt,inVR,headW,headQ){
   for(const p of r.peers()){if(p.sameTab)continue;const s=p.presence?.s;
     if(!s||!Array.isArray(s.f)||s.f.length!==NET_LEN||!s.f.every(Number.isFinite))continue;
     {const g=Number.isFinite(+s.g)?+s.g:0,was=NET.peerG.get(p.peer);   // someone pressed START: everyone in the lobby goes in
-     if(was===undefined)NET.peerG.set(p.peer,g);else if(g>was){NET.peerG.set(p.peer,g);if(s.p===1&&PHASE.now==='lobby'){PHASE.stamp=Math.max(PHASE.stamp,g);enterGame()}}}
+     if(was===undefined){NET.peerG.set(p.peer,g);if(s.p===1&&g>0&&PHASE.now==='lobby'&&Math.abs(Date.now()-g)<12000){PHASE.stamp=Math.max(PHASE.stamp,g);enterGame()}}else if(g>was){NET.peerG.set(p.peer,g);if(s.p===1&&PHASE.now==='lobby'){PHASE.stamp=Math.max(PHASE.stamp,g);enterGame()}}}
     if(!SRC.main?.proto)continue;   // the body model is still loading
     seen.add(p.peer);let o=NET.others.get(p.peer);if(!o){o=makeOther();NET.others.set(p.peer,o)}
     o.tgt=s.f;setOtherLook(o,s);showOther(o,dt);const here=(s.p===1)===(PHASE.now==='game');o.R.root.visible=!s.d&&here;if(o.tag)o.tag.visible=here}
@@ -1248,8 +1248,9 @@ const MON=MONS[0];   // (kept for old test hooks)
 function makeMonster(M){
   const sc=skClone(SRC.main.proto);sc.scale.setScalar(M.scale);
   const R=makeRig(sc,'main',false);for(const id in R.worn)R.worn[id].visible=false;
-  R.scene.traverse(o=>{if(o.isMesh&&o.material&&o.name!=='mouth'){o.material=o.material.clone();o.material.color.multiplyScalar(M.tint==='blue'?.9:.7);
-    if(M.tint==='blue'){o.material.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb=vec3(diffuseColor.r*.6,diffuseColor.b*1.1+diffuseColor.g*.25,diffuseColor.g*1.25);')};o.material.customProgramCacheKey=()=>'monblue'}}});
+  R.scene.traverse(o=>{if(o.isMesh&&o.material&&o.name!=='mouth'){o.material=o.material.clone();o.material.color.multiplyScalar(.75);if('roughness' in o.material)o.material.roughness=Math.max(.75,o.material.roughness??0);
+    if(M.tint==='blue'){o.material.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb=vec3(diffuseColor.r*.6,diffuseColor.b*1.1+diffuseColor.g*.25,diffuseColor.g*1.25);{float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(vec3(l),diffuseColor.rgb,.45)*vec3(.32,.34,.42);}')};o.material.customProgramCacheKey=()=>'monblue2'}
+    else{o.material.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n{float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(vec3(l),diffuseColor.rgb,.35)*vec3(.4,.38,.3);}')};o.material.customProgramCacheKey=()=>'mongreen'}}});
   for(const s of ['L','R']){const e=new THREE.Mesh(new THREE.SphereGeometry(.012,12,8),new THREE.MeshBasicMaterial({color:0xff1a1a}));
     const b=R.bones['eye_'+s];b.add(e);b.updateMatrixWorld(true);const w=wp(b,new THREE.Vector3());w.z-=.018*M.scale;e.position.copy(b.worldToLocal(w));}
   R.root.updateMatrixWorld(true);
@@ -1324,14 +1325,14 @@ function makeHalf(upper){
   const sc=skClone(SRC.main.proto);const g=new THREE.Group();g.add(sc);sc.rotation.y=Math.PI;sc.position.y=-.42;   // pivot at the waist
   const plane=new THREE.Plane();
   sc.traverse(o=>{if(o.userData.item||o.name==='mouth'){o.visible=false;return}
-    if(o.isMesh){o.material=o.material.clone();o.material.side=THREE.DoubleSide;o.material.clippingPlanes=[plane];o.frustumCulled=false;
+    if(o.isMesh){o.material=o.material.clone();if(o.material.color)o.material.color.multiply(new THREE.Color(.85,.42,.4));o.material.side=THREE.DoubleSide;o.material.clippingPlanes=[plane];o.frustumCulled=false;
       o.material.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <dithering_fragment>','#include <dithering_fragment>\nif(!gl_FrontFacing){float n=fract(sin(dot(floor(vViewPosition.xy*80.),vec2(12.9898,78.233)))*43758.5453);gl_FragColor=vec4(mix(vec3(.30,.01,.03),vec3(.62,.10,.12),n),1.);}')}}});
   const guts=addInsides(g,upper);
   scene.add(g);return {g,plane,upper,guts,vel:new THREE.Vector3(),spin:new THREE.Vector3(),free:false,life:40,drip:0,landed:false,held:null};
 }
-const GORE={pts:null,pos:null,vel:null,life:null,n:400,next:0};
+const GORE={pts:null,pos:null,vel:null,life:null,n:1400,next:0};
 function initGore(){const g=new THREE.BufferGeometry();GORE.pos=new Float32Array(GORE.n*3).fill(-999);GORE.vel=new Float32Array(GORE.n*3);GORE.life=new Float32Array(GORE.n);
-  g.setAttribute('position',new THREE.BufferAttribute(GORE.pos,3));GORE.pts=new THREE.Points(g,new THREE.PointsMaterial({color:0x7a0008,size:.035,map:(()=>{const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d'),gr=x.createRadialGradient(13,13,1,16,16,15);gr.addColorStop(0,'#fff');gr.addColorStop(.3,'#c33');gr.addColorStop(1,'rgba(80,0,0,0)');x.fillStyle=gr;x.fillRect(0,0,32,32);return new THREE.CanvasTexture(c)})(),transparent:true,depthWrite:false}));GORE.pts.frustumCulled=false;scene.add(GORE.pts)}
+  g.setAttribute('position',new THREE.BufferAttribute(GORE.pos,3));GORE.pts=new THREE.Points(g,new THREE.PointsMaterial({color:0x7a0008,size:.045,map:(()=>{const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d'),gr=x.createRadialGradient(13,13,1,16,16,15);gr.addColorStop(0,'#fff');gr.addColorStop(.3,'#c33');gr.addColorStop(1,'rgba(80,0,0,0)');x.fillStyle=gr;x.fillRect(0,0,32,32);return new THREE.CanvasTexture(c)})(),transparent:true,depthWrite:false}));GORE.pts.frustumCulled=false;scene.add(GORE.pts)}
 function goreBurst(p,n){for(let k=0;k<n;k++){const i=GORE.next;GORE.next=(GORE.next+1)%GORE.n;GORE.pos.set([p.x,p.y,p.z],i*3);
   GORE.vel.set([(Math.random()-.5)*4,Math.random()*3,(Math.random()-.5)*4],i*3);GORE.life[i]=2+Math.random()*3}}
 const _up=new THREE.Vector3(),_wa=new THREE.Vector3();
@@ -1639,7 +1640,7 @@ const FOOD_T=[
   {n:'bottle',geo:mergeGeometries([new THREE.CylinderGeometry(.04,.04,.18,8).translate(0,-.035,0),new THREE.CylinderGeometry(.015,.035,.07,8).translate(0,.09,0)]),h:.25,w:.09,d:.09,r:.08,cols:[0x16a085,0x9b59b6,0xe74c3c,0x2c3e50,0xf39c12]},
   {n:'jar',geo:new THREE.CylinderGeometry(.045,.045,.12,8),h:.12,w:.1,d:.1,r:.06,cols:[0xa04000,0xf5b041,0x7d3c98,0xcb4335]},
   {n:'box',geo:new THREE.BoxGeometry(.1,.12,.15),h:.12,w:.16,d:.1,r:.08,cols:[0xecf0f1,0x5dade2,0xf7dc6f,0xeb984e]},
-  {n:'bag',geo:new RoundedBoxGeometry(.07,.22,.17,2,.025),h:.22,w:.18,d:.07,r:.1,cols:[0xf1c40f,0xe74c3c,0x2ecc71,0x3498db]},
+  {n:'bag',geo:new RoundedBoxGeometry(.07,.22,.17,1,.02),h:.22,w:.18,d:.07,r:.1,cols:[0xf1c40f,0xe74c3c,0x2ecc71,0x3498db]},
   {n:'fruit',geo:new THREE.IcosahedronGeometry(.04,1),h:.08,w:.09,d:.09,r:.04,cols:[0xff8c1a,0xd62d20,0x9acd32,0xffd700]},
 ];
 const FOOD_GRID=new Map(),FOOD_IM=[];
@@ -1690,7 +1691,7 @@ if(MAP==='store'){
   for(const [px,pz] of [[-19,-3.5],[-14,-3.5],[-19,.5],[-14,.5]]){const col=FOOD_T[6].cols[Math.floor(rnd()*4)];   // produce stands: fruit piles on top
     for(let i=0;i<28;i++)for(let j=0;j<14;j++){if(rnd()<.1)continue;spots.push([6,col,px-1.35+i*.1,.945,pz-.65+j*.1,0])}}
   // one instanced mesh per type and per half of the store (so the half behind you can be skipped)
-  const byKey={};for(const s of spots){const k=s[0]+(s[2]<0?'L':'R');(byKey[k]||(byKey[k]=[])).push(s)}
+  const byKey={};for(const s of spots){const k=s[0]+(s[2]<0?'L':'R')+(s[4]<-17?'B':'F');(byKey[k]||(byKey[k]=[])).push(s)}
   for(const k in byKey){const list=byKey[k],T=FOOD_T[list[0][0]];
     const im=new THREE.InstancedMesh(T.geo.clone(),designMat(list[0][0],true),list.length);const m4=new THREE.Matrix4(),cc=new THREE.Color(),dz=new Float32Array(list.length);
     list.forEach((s,i)=>{m4.makeRotationY(s[0]===6?i:Math.sin(i*7.1)*.06).setPosition(s[2],s[3],s[4]);im.setMatrixAt(i,m4);im.setColorAt(i,cc.set(s[1]).multiplyScalar(s[0]===6?1:.88+.12*Math.abs(Math.sin(i*3.3))));dz[i]=s[5];
@@ -2081,7 +2082,7 @@ renderer.setAnimationLoop((time,frame)=>{
   {const hq=inVR?Rq.clone().multiply(camera.quaternion):camera.quaternion;poseMonkey(head,hq,inVR);poseTestBody(head,hq,inVR,false);if(DEATH.active)deathStep(0,inVR);netUpdate(dt,inVR,head,hq);}
   updateMonsters(dt);
   camera.getWorldPosition(EYE_U.value);
-  updatePhase(dt,inVR);updateCrate(dt,inVR);updateGrab(dt,inVR);updateShop(dt,inVR);updateStore(dt);updateAtmos(dt);updateFlash(inVR);
+  updatePhase(dt,inVR);updateCrate(dt,inVR);updateGrab(dt,inVR);updateShop(dt,inVR);updateStore(dt);updateAtmos(dt);updateFlash(inVR);horrorStep(dt,inVR);
 
   // fruit
   const t=performance.now();
@@ -2104,6 +2105,224 @@ function turnRig(a){
   bodyYaw+=a;needsInit=true;   // the body turns on the spot, and hands restart from where they are now
 }
 applyPhase();restart();
+// ---------- horror pass: blood on the walls, red emergency lights, dust, glowing eyes, sound, fear, more gore ----------
+const HZ={on:MAP==='store',t:0,dust:null,emerg:[],eyes:[],fear:0,beatT:0,overlay:null,deathWas:false,deathBlood:0,corpses:false,gib:null,audio:null,
+  monWas:[0,0],bobWas:[0,0],growlT:[3,5],ambT:6,bloody:[0,0],spurt:[]};
+// blood-written words with drips running down (alpha texture, coloured by the material)
+function bloodWords(text,w=1024,h=320,size=200){
+  const cv=document.createElement('canvas');cv.width=w;cv.height=h;const c=cv.getContext('2d'),R=Math.random;
+  c.fillStyle='#fff';c.font=`900 ${size}px Impact,'Arial Black',sans-serif`;c.textAlign='center';c.textBaseline='middle';
+  // smeared strokes: draw the word a few times, slightly offset, like it was painted with a hand
+  for(let k=0;k<6;k++){c.globalAlpha=.35+R()*.4;c.save();c.translate(w/2+(R()-.5)*14,h*.42+(R()-.5)*10);c.rotate((R()-.5)*.05);c.fillText(text,0,0);c.restore()}
+  c.globalAlpha=1;const tw=Math.min(w*.95,c.measureText(text).width);
+  for(let i=0;i<Math.round(tw/18);i++){const x=w/2-tw/2+R()*tw,y=h*.42+size*(.15+R()*.25),l=20+R()*R()*(h-y-10),wd=2+R()*6;   // drips
+    const g=c.createLinearGradient(0,y,0,y+l);g.addColorStop(0,'rgba(255,255,255,.95)');g.addColorStop(.85,'rgba(255,255,255,.8)');g.addColorStop(1,'rgba(255,255,255,0)');
+    c.fillStyle=g;c.fillRect(x-wd/2,y,wd,l);c.beginPath();c.arc(x,y+l-2,wd*.8,0,7);c.fill()}
+  for(let i=0;i<220;i++){c.globalAlpha=R()*.8;c.beginPath();c.arc(R()*w,h*.42+(R()-.5)*size*1.2,1+R()*4,0,7);c.fill()}   // spatter
+  const t=new THREE.CanvasTexture(cv);t.anisotropy=4;return t;
+}
+// monkey hand prints (two fingers and a thumb, like the players' hands) and smears
+function printsTex(){
+  const N=512,cv=document.createElement('canvas');cv.width=cv.height=N;const c=cv.getContext('2d'),R=Math.random;c.fillStyle='#fff';
+  const hand=(x,y,a,s)=>{c.save();c.translate(x,y);c.rotate(a);c.scale(s,s);c.globalAlpha=.6+R()*.4;
+    c.beginPath();c.ellipse(0,0,34,40,0,0,7);c.fill();                                   // palm
+    c.beginPath();c.ellipse(-14,-62,12,30,-.12,0,7);c.fill();c.beginPath();c.ellipse(16,-60,14,30,.1,0,7);c.fill();   // two fat fingers
+    c.beginPath();c.ellipse(42,-10,11,24,.9,0,7);c.fill();                             // thumb
+    for(let i=0;i<4;i++){const l=30+R()*90;c.fillRect(-25+R()*50,20,3+R()*4,l)}         // drips
+    c.restore()};
+  for(let i=0;i<7;i++)hand(60+R()*390,80+R()*300,(R()-.5)*1.2,.7+R()*.5);
+  for(let i=0;i<3;i++){c.globalAlpha=.5;c.save();c.translate(R()*N,R()*N);c.rotate(R()*6);for(let k=0;k<5;k++)c.fillRect(0,k*12,240+R()*120,6+R()*5);c.restore()}   // finger smears
+  const t=new THREE.CanvasTexture(cv);return t;
+}
+// a long drag trail on the floor (something bleeding was pulled this way)
+function dragTex(){
+  const W=256,H=1024,cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d'),R=Math.random;c.fillStyle='#fff';c.strokeStyle='#fff';c.lineCap='round';
+  let cx=W/2;
+  for(let y=0;y<H;y+=6){cx+=(R()-.5)*3;cx=Math.max(80,Math.min(W-80,cx));
+    if(R()<.75)for(let k=0;k<3;k++){c.globalAlpha=.04+R()*.1;c.beginPath();c.ellipse(cx-20+(R()-.5)*50,y,10+R()*40,7,0,0,7);c.fill()}   // main smear, patchy
+    if(R()<.2){c.globalAlpha=.2+R()*.35;c.beginPath();c.ellipse(cx-60+R()*120,y,1+R()*2,8+R()*30,0,0,7);c.fill()}}                       // finger streaks
+  for(let i=0;i<14;i++){const y=R()*H,x=cx+(R()-.5)*120;c.globalAlpha=.4+R()*.5;c.beginPath();for(let k=0;k<=16;k++){const a=k/16*6.28,r=(8+R()*10)*(.7+R()*.5);k?c.lineTo(x+Math.cos(a)*r*1.4,y+Math.sin(a)*r):c.moveTo(x+Math.cos(a)*r*1.4,y+Math.sin(a)*r)}c.fill()}
+  for(let i=0;i<120;i++){c.globalAlpha=.5+R()*.5;c.beginPath();c.arc(W/2+(R()-.5)*W*.8,R()*H,1+R()*3,0,7);c.fill()}
+  {const t2=document.createElement('canvas');t2.width=W;t2.height=H;const x2=t2.getContext('2d');x2.filter='blur(2px)';x2.drawImage(cv,0,0);c.globalAlpha=1;c.clearRect(0,0,W,H);c.drawImage(t2,0,0)}
+  c.globalAlpha=1;const g=c.createLinearGradient(0,0,0,H);g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(.2,'rgba(0,0,0,0)');g.addColorStop(.9,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.6)');c.globalCompositeOperation='destination-out';c.fillStyle=g;c.fillRect(0,0,W,H);
+  const t=new THREE.CanvasTexture(cv);return t;
+}
+const HZ_BLOODM=(a,o={})=>new THREE.MeshStandardMaterial({color:0x5a0207,emissive:0x1c0000,alphaMap:a,transparent:true,roughness:.25,...o,metalness:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3});
+const HZ_DEC=new Map();   // decals are merged into one mesh per material (fewer draw calls on Quest)
+function hzDecal(mat,w,h,x,y,z,ry,rx=0){const o=new THREE.Object3D();o.position.set(x,y,z);o.rotation.set(rx,ry,0,'YXZ');o.updateMatrix();
+  const g=new THREE.PlaneGeometry(w,h).applyMatrix4(o.matrix);(HZ_DEC.get(mat)||HZ_DEC.set(mat,[]).get(mat)).push(g)}
+function hzFlush(){for(const [mat,gs] of HZ_DEC){const m=new THREE.Mesh(mergeGeometries(gs),mat);m.renderOrder=2;scene.add(m);STORE_OBJS.push(m)}HZ_DEC.clear()}
+if(HZ.on){
+  // words on the walls (store: walls at x=±24, back wall z=-34, front wall z=12)
+  hzDecal(HZ_BLOODM(bloodWords('RUN')),7,2.2,0,3.4,-33.97,0);
+  hzDecal(HZ_BLOODM(bloodWords('IT HEARS YOU',1024,256,150)),9,2.2,-23.97,3.2,-14,Math.PI/2);
+  hzDecal(HZ_BLOODM(bloodWords("DON'T STOP",1024,256,170)),8,2,23.97,3.1,-20,-Math.PI/2);
+  hzDecal(HZ_BLOODM(bloodWords('NO WAY OUT',1024,256,160)),7,1.8,-12,4.6,11.97,Math.PI);
+  hzDecal(HZ_BLOODM(bloodWords('HELP',1024,320,220)),3.6,1.2,10,1.6,-33.97,0);
+  // hand prints on walls, columns and shelf ends
+  const PM=HZ_BLOODM(printsTex());
+  for(const [x,y,z,ry,s] of [[-23.97,1.3,-4,Math.PI/2,1.6],[23.97,1.1,-9,-Math.PI/2,1.4],[-6,1.2,-33.97,0,1.8],[16,1.4,-33.97,0,1.5],[-12.24,1.4,-17,Math.PI/2,.9],[12.76,1.2,-30,Math.PI/2,.9],[-23.97,1.5,-27,Math.PI/2,1.5],[23.97,1.3,4,-Math.PI/2,1.3]])
+    hzDecal(PM,s,s,x,y,z,ry);
+  for(const x of [-20,-10,5,15]){hzDecal(PM,.9,.9,x,1.2,-6.97,0);}   // shelf end caps facing the front
+  // drag trails and dried pools on the floor
+  const DM=HZ_BLOODM(dragTex(),{color:0x3a0004,emissive:0x080000,roughness:.15});
+  for(const [x,z,ry,l] of [[-7.5,-17,0,9],[7.6,-24,.08,10],[0.5,-4,-.6,7],[-17.6,-12,0,8],[2.5,-30,1.4,6]])hzDecal(DM,.9,l,x,.006,z,ry,-Math.PI/2);
+  for(const [x,z,s] of [[-7.5,-22,1.6],[7.4,-29,1.4],[2.5,-30,2.2],[-17.5,-16,1.2],[19,-3,1.5],[-2,6,1.1]])
+    hzDecal(GUTM.blood[(x*7|0)&1?0:2],s,s,x,.007,z,x*3,-Math.PI/2);
+  // red emergency lights: no real lights (cheap), just glowing boxes and a soft red glow
+  const glowTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);
+    g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.2,'rgba(255,255,255,.5)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)})();
+  HZ.glowTex=glowTex;
+  const EM=new THREE.MeshBasicMaterial({color:0xff1010,side:THREE.DoubleSide});HZ.epool=new THREE.MeshBasicMaterial({color:0x5a0000,transparent:true,opacity:.35,blending:THREE.AdditiveBlending,depthWrite:false});const EPOOL=HZ.epool;
+  for(const [x,z,ry] of [[-23.9,-28,Math.PI/2],[-23.9,-10,Math.PI/2],[-23.9,6,Math.PI/2],[23.9,-28,-Math.PI/2],[23.9,-10,-Math.PI/2],[23.9,6,-Math.PI/2],[-14,-33.9,0],[14,-33.9,0]]){
+    hzDecal(EM,.35,.14,x+(ry===0?0:-Math.sign(x)*.04),3.6,z+(ry===0?.04:0),ry);
+    const s=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:0xff2020,transparent:true,opacity:.55,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}));
+    s.scale.set(2.4,2.4,1);s.position.set(x+(ry===0?0:-Math.sign(x)*.2),3.6,z+(ry===0?.2:0));scene.add(s);STORE_OBJS.push(s);
+    {const g=new THREE.CircleGeometry(2.2,24).rotateX(-Math.PI/2).translate(x+(ry===0?0:-Math.sign(x)*1.6),.012,z+(ry===0?1.6:0));(HZ_DEC.get(EPOOL)||HZ_DEC.set(EPOOL,[]).get(EPOOL)).push(g)}
+    HZ.emerg.push({s,ph:Math.random()*6})}
+  hzFlush();
+  // dust hanging in the air around you
+  {const N=500,g=new THREE.BufferGeometry(),p=new Float32Array(N*3);for(let i=0;i<N*3;i++)p[i]=(Math.random()-.5)*10;
+   g.setAttribute('position',new THREE.BufferAttribute(p,3));
+   HZ.dust=new THREE.Points(g,new THREE.PointsMaterial({color:0x9a9488,size:.014,map:glowTex,transparent:true,opacity:.55,depthWrite:false,blending:THREE.AdditiveBlending}));
+   HZ.dust.frustumCulled=false;HZ.dust.userData.vel=Array.from({length:N},()=>[(Math.random()-.5)*.03,(Math.random()-.5)*.02,(Math.random()-.5)*.03]);scene.add(HZ.dust);STORE_OBJS.push(HZ.dust)}
+}
+// screen overlay: red edges when a monster is close (pulses with your heartbeat), blood all over when you die
+{const N=512,cv=document.createElement('canvas');cv.width=cv.height=N;const c=cv.getContext('2d'),R=Math.random;
+ const g=c.createRadialGradient(N/2,N/2,N*.18,N/2,N/2,N*.62);g.addColorStop(0,'rgba(120,0,0,0)');g.addColorStop(.6,'rgba(110,0,4,.55)');g.addColorStop(1,'rgba(40,0,0,.98)');c.fillStyle=g;c.fillRect(0,0,N,N);
+ const vig=new THREE.CanvasTexture(cv);vig.colorSpace=THREE.SRGBColorSpace;
+ const cv2=document.createElement('canvas');cv2.width=cv2.height=N;const d=cv2.getContext('2d');d.drawImage(cv,0,0);
+ const blob=(x,y,r)=>{d.beginPath();for(let k=0;k<=20;k++){const a=k/20*6.28,rr=r*(.6+R()*.6);k?d.lineTo(x+Math.cos(a)*rr,y+Math.sin(a)*rr):d.moveTo(x+Math.cos(a)*rr,y+Math.sin(a)*rr)}d.fill()};
+ for(let i=0;i<70;i++){const edge=R(),x=edge<.5?R()*N:(R()<.5?R()*N*.18:N-R()*N*.18),y=edge<.5?R()*N*.2:R()*N*.8,r=4+R()*R()*36;
+   d.fillStyle=`rgba(${70+R()*70|0},0,${R()*8|0},${.55+R()*.4})`;blob(x,y,r);
+   if(R()<.6){const w=Math.max(1.5,r*(.12+R()*.2)),l=r+R()*R()*N*.55;d.fillRect(x-w/2,y,w,l);d.beginPath();d.arc(x,y+l,w*.9,0,7);d.fill()}}
+ for(let i=0;i<300;i++){d.fillStyle=`rgba(120,0,0,${R()*.7})`;d.beginPath();d.arc(R()*N,R()*N,.5+R()*2.5,0,7);d.fill()}
+ {const t2=document.createElement('canvas');t2.width=t2.height=N;const x2=t2.getContext('2d');x2.filter='blur(1.2px)';x2.drawImage(cv2,0,0);d.clearRect(0,0,N,N);d.drawImage(t2,0,0)}
+ const full=new THREE.CanvasTexture(cv2);full.colorSpace=THREE.SRGBColorSpace;
+ const mk=t=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(.5,.5),new THREE.MeshBasicMaterial({map:t,transparent:true,opacity:0,depthTest:false,depthWrite:false,fog:false}));
+   m.position.z=-.11;m.renderOrder=999;m.visible=false;m.frustumCulled=false;camera.add(m);return m};
+ HZ.overlay=mk(vig);HZ.overlayDeath=mk(full)}
+// gibs: little chunks of meat that fly out when a body is ripped, bounce and stay on the floor
+HZ.gib={n:120,next:0,im:null,p:[],v:[],r:[],life:[],rest:[]};
+function gibInit(){const G=HZ.gib;const geo=new THREE.IcosahedronGeometry(.03,0);const P=geo.attributes.position;for(let i=0;i<P.count;i++)P.setXYZ(i,P.getX(i)*(.7+Math.random()*.7),P.getY(i)*(.6+Math.random()*.5),P.getZ(i)*(.7+Math.random()*.7));geo.computeVertexNormals();
+  G.im=new THREE.InstancedMesh(geo,GUTM.gut,G.n);G.im.frustumCulled=false;const z=new THREE.Matrix4().makeScale(0,0,0);for(let i=0;i<G.n;i++){G.im.setMatrixAt(i,z);G.p.push(new THREE.Vector3());G.v.push(new THREE.Vector3());G.r.push(new THREE.Euler());G.life.push(0);G.rest.push(false)}scene.add(G.im)}
+function gibBurst(p,n){const G=HZ.gib;if(!G.im)gibInit();for(let k=0;k<n;k++){const i=G.next;G.next=(G.next+1)%G.n;G.p[i].copy(p);G.v[i].set((Math.random()-.5)*5,1+Math.random()*4,(Math.random()-.5)*5);G.r[i].set(Math.random()*6,Math.random()*6,0);G.life[i]=50;G.rest[i]=false}}
+const _gm=new THREE.Matrix4(),_gq=new THREE.Quaternion(),_gs=new THREE.Vector3();
+function gibStep(dt){const G=HZ.gib;if(!G.im)return;let any=false;
+  for(let i=0;i<G.n;i++){if(G.life[i]<=0)continue;G.life[i]-=dt;any=true;const p=G.p[i],v=G.v[i];
+    if(!G.rest[i]){v.y-=9.8*dt;p.addScaledVector(v,dt);G.r[i].x+=dt*6;G.r[i].y+=dt*4;
+      if(Math.random()<.25)goreBurst(p,1);
+      if(p.y<.02){p.y=.02;if(Math.abs(v.y)>1.2){splat(p.x,0,p.z,.06+Math.random()*.08);v.y=-v.y*.25;v.x*=.5;v.z*=.5}else{G.rest[i]=true;splat(p.x,0,p.z,.08)}}}
+    const s=G.life[i]<=0?0:Math.min(1,G.life[i]/2);_gs.setScalar(s);_gq.setFromEuler(G.r[i]);_gm.compose(p,_gq,_gs);G.im.setMatrixAt(i,_gm)}
+  if(any)G.im.instanceMatrix.needsUpdate=true}
+// arterial spurts: a ripped half pumps blood out of the cut in pulses for a few seconds
+function goreSpray(p,dir,n,sp){for(let k=0;k<n;k++){const i=GORE.next;GORE.next=(GORE.next+1)%GORE.n;GORE.pos.set([p.x,p.y,p.z],i*3);
+  GORE.vel.set([dir.x*sp+(Math.random()-.5)*1.2,dir.y*sp+(Math.random()-.5)*1.2+.8,dir.z*sp+(Math.random()-.5)*1.2],i*3);GORE.life[i]=3}}
+// old victims lying around the store (made once the body model has loaded)
+function placeCorpses(){
+  HZ.corpses=true;
+  const spots=[[-7.4,-21.6,0,.3,true],[-7.6,-23.1,0,2.4,false],[2.6,-29.7,1.4,-1,true]];
+  for(const [x,z,rx,ry,upper] of spots){const h=makeHalf(upper);h.life=1e9;
+    h.g.position.set(x,.13,z);h.g.rotation.set(Math.PI/2*(upper?1:-1)*.92,ry,rx*.1,'YXZ');h.g.updateMatrixWorld(true);
+    const up=new THREE.Vector3(0,1,0).transformDirection(h.g.matrixWorld),wp=h.g.getWorldPosition(new THREE.Vector3());
+    h.plane.setFromNormalAndCoplanarPoint(upper?up:up.negate(),wp);
+    h.g.traverse(o=>{if(o.isMesh){o.frustumCulled=true;if(o.isSkinnedMesh){o.skeleton?.update?.();o.computeBoundingSphere?.()}}if(o.isMesh&&o.material?.color&&o.name!=='mouth'&&!Object.values(GUTM).flat().includes(o.material))o.material.color.multiply(new THREE.Color(.5,.32,.3))});
+
+    STORE_OBJS.push(h.g);h.g.visible=PHASE.now!=='lobby'}
+}
+// ---------- sound: made from scratch with Web Audio (no files), 3D-positioned on the monsters ----------
+function hzAudioInit(){
+  if(HZ.audio)return;try{
+  const L=new THREE.AudioListener();camera.add(L);const ac=L.context,SR=ac.sampleRate;
+  const buf=(sec,fn,ch=1)=>{const b=ac.createBuffer(ch,Math.floor(SR*sec),SR);for(let c=0;c<ch;c++){const d=b.getChannelData(c);fn(d,c)}return b};
+  let seed=1;const rn=()=>{seed=(seed*16807)%2147483647;return seed/2147483647*2-1};
+  // ambience: low beating drone, distant air hiss and slow metal groans, loops seamlessly (8 s)
+  const amb=buf(8,(d,c)=>{let b=0;for(let i=0;i<d.length;i++){const t=i/SR;b=(b+.02*rn())/1.02;
+    const groan=Math.max(0,Math.sin(t*Math.PI/4*(c?1:1)))**8*Math.sin(2*Math.PI*(118+6*Math.sin(t*1.7))*t)*.12;
+    d[i]=.22*Math.sin(2*Math.PI*41*t)+.16*Math.sin(2*Math.PI*(41.5+c*.5)*t)+.1*Math.sin(2*Math.PI*61.75*t+Math.sin(t*.785))+b*1.6+groan}},2);
+  // growl: rough, throaty, wobbling roar
+  const growl=buf(1.8,d=>{let ph=0,lp=0;for(let i=0;i<d.length;i++){const t=i/SR,env=Math.min(1,t*6)*Math.max(0,1-(t/1.8))**1.2;
+    const f=62+18*Math.sin(t*9)+10*rn();ph+=f/SR;const saw=(ph%1)*2-1;lp+=(rn()-lp)*.15;
+    d[i]=Math.tanh((saw*.9+lp*1.4)*(1+.6*Math.sin(t*37))*2.2)*env*.9}});
+  // footstep: heavy low thud
+  const thud=buf(.5,d=>{for(let i=0;i<d.length;i++){const t=i/SR;d[i]=(Math.sin(2*Math.PI*(55-30*t)*t)*Math.exp(-t*9)+rn()*.25*Math.exp(-t*40))*.9}});
+  // rip: wet tearing crunch with snaps
+  const rip=buf(1.6,d=>{let lp=0;for(let i=0;i<d.length;i++){const t=i/SR;lp+=(rn()-lp)*(.25+.2*Math.sin(t*90));
+    const crack=(Math.random()<.0009?1:0)*3;d[i]=Math.tanh((lp*2.2+crack*rn())*Math.exp(-t*1.4)*(1+Math.sin(t*61)*.5))*.95}});
+  // heartbeat: lub-dub
+  const beat=buf(.7,d=>{for(let i=0;i<d.length;i++){const t=i/SR,a=t<.35?Math.exp(-t*22):Math.exp(-(t-.28)*26)*.7;d[i]=Math.sin(2*Math.PI*(t<.28?48:42)*t)*(t<.28?Math.exp(-t*22):t>.28?Math.exp(-(t-.28)*26)*.75:0)}});
+  // stinger: a shrieking dissonant swell when a monster spots you
+  const sting=buf(2.2,d=>{for(let i=0;i<d.length;i++){const t=i/SR,env=Math.min(1,t*2.5)*Math.max(0,1-t/2.2);
+    d[i]=(Math.sin(2*Math.PI*(880+120*t)*t)*.3+Math.sin(2*Math.PI*(932+90*t)*t)*.3+Math.sin(2*Math.PI*(1244-40*t)*t)*.2+rn()*.15)*env*.6}});
+  const a=new THREE.Audio(L);a.setBuffer(amb);a.setLoop(true);a.setVolume(.32);
+  const mons=MONS.map(M=>{const mk=(b,v,ref=3)=>{const s=new THREE.PositionalAudio(L);s.setBuffer(b);s.setRefDistance(ref);s.setRolloffFactor(1.2);s.setVolume(v);s.panner.panningModel='HRTF';return s};
+    return {growl:mk(growl,1,4),thud:mk(thud,.9,3),rip:mk(rip,1.2,4),holder:new THREE.Object3D()}});
+  mons.forEach(m=>{scene.add(m.holder);m.holder.add(m.growl,m.thud,m.rip)});
+  const hb=new THREE.Audio(L);hb.setBuffer(beat);hb.setVolume(0);
+  const st=new THREE.Audio(L);st.setBuffer(sting);st.setVolume(.5);
+  HZ.audio={L,ac,amb:a,mons,hb,st,stT:0};
+  }catch(e){console.warn('[monki audio]',e)}
+}
+function hzAudioStart(){hzAudioInit();const A=HZ.audio;if(!A)return;A.ac.resume?.();if(!A.amb.isPlaying&&HZ.on)try{A.amb.play()}catch(e){}}
+for(const id of ['#vr','#desk'])document.querySelector(id)?.addEventListener('click',hzAudioStart);
+addEventListener('pointerdown',()=>{if(HZ.audio)HZ.audio.ac.resume?.()});
+const playOnce=s=>{if(!s)return;try{if(s.isPlaying)s.stop();s.play()}catch(e){}};
+// ---------- every frame ----------
+const _hp=new THREE.Vector3(),_hd=new THREE.Vector3();
+function horrorStep(dt,inVR){
+  HZ.t+=dt;const game=PHASE.now==='game'&&HZ.on;
+  if(!HZ.on)return;
+  if(!HZ.corpses&&SRC.main?.proto)placeCorpses();
+  gibStep(dt);
+  // ambience only in the store
+  const A=HZ.audio;if(A){const want=game?.32:0;const v=A.amb.getVolume();A.amb.setVolume(v+(want-v)*Math.min(1,dt*1.5))}
+  if(!game){HZ.overlay.visible=false;HZ.overlayDeath.visible=HZ.deathBlood>0.01;HZ.fear=0;return}
+  // emergency lights breathe slowly, one sometimes cuts out
+  for(const E of HZ.emerg){const k=.55+.45*Math.sin(HZ.t*1.3+E.ph);E.s.material.opacity=.25+.45*k}if(HZ.epool)HZ.epool.opacity=.18+.12*Math.sin(HZ.t*1.3);
+  // dust drifts around you and wraps inside a 10 m box
+  if(HZ.dust){const P=HZ.dust.geometry.attributes.position,a=P.array,V=HZ.dust.userData.vel,hx=head.x,hy=head.y,hz=head.z;
+    for(let i=0;i<V.length;i++){let x=a[i*3]+V[i][0]*dt,y=a[i*3+1]+V[i][1]*dt,z=a[i*3+2]+V[i][2]*dt;
+      if(x-hx>5)x-=10;else if(x-hx<-5)x+=10;if(y-hy>3)y-=6;else if(y-hy<-3)y+=6;if(z-hz>5)z-=10;else if(z-hz<-5)z+=10;a[i*3]=x;a[i*3+1]=Math.max(.05,y);a[i*3+2]=z}
+    P.needsUpdate=true}
+  // monsters: eyes glow, sounds follow them, blood drips after a kill
+  let near=99;
+  MONS.forEach((M,i)=>{if(!M.R)return;
+    if(!HZ.eyes[i]){HZ.eyes[i]=['L','R'].map(s=>{const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:HZ.glowTex,color:0xff2a10,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}));
+      sp.scale.set(.04,.04,1);M.R.bones['eye_'+s].add(sp);sp.position.set(0,0,.02);return sp})}
+    const d=Math.hypot(M.pos.x-head.x,M.pos.z-head.z);const hunting=M.state===1||M.state===4;
+    if(hunting)near=Math.min(near,d);
+    for(const e of HZ.eyes[i]){const s=(hunting?.075:.04)*(1+.15*Math.sin(HZ.t*20+i));e.scale.set(s,s,1)}
+    if(A){const m=A.mons[i];m.holder.position.set(M.pos.x,M.eyeH*.7,M.pos.z);
+      if(hunting&&HZ.monWas[i]!==1&&HZ.monWas[i]!==4){playOnce(m.growl);if(d<16&&A.stT<=0){playOnce(A.st);A.stT=12}}
+      HZ.growlT[i]-=dt;if(hunting&&HZ.growlT[i]<=0){HZ.growlT[i]=3+Math.random()*4;playOnce(m.growl)}
+      if(Math.floor(M.bob/Math.PI)!==HZ.bobWas[i]){HZ.bobWas[i]=Math.floor(M.bob/Math.PI);if(d<30)playOnce(m.thud)}
+      if(M.state===2&&HZ.monWas[i]!==2){playOnce(m.rip);HZ.bloody[i]=30}}
+    else if(M.state===2&&HZ.monWas[i]!==2)HZ.bloody[i]=30;
+    if(M.state===2&&HZ.monWas[i]!==2){HZ.spurt.push({M,t:0})}
+    if(HZ.bloody[i]>0){HZ.bloody[i]-=dt;if(Math.random()<dt*14){_hp.set(M.pos.x-Math.sin(M.yaw)*.5*M.scale*.4,M.eyeH-.35,M.pos.z-Math.cos(M.yaw)*.5*M.scale*.4);goreBurst(_hp,1)}}
+    HZ.monWas[i]=M.state});
+  if(A)A.stT-=dt;
+  // ripping: gibs fly out when the body comes apart, and the halves pump blood
+  for(let k=HZ.spurt.length-1;k>=0;k--){const S=HZ.spurt[k];S.t+=dt;const M=S.M,[up,lo]=M.hands||[];
+    if(S.t>1.3&&!S.gibbed){S.gibbed=true;if(up)gibBurst(up.g.getWorldPosition(_hp),26)}
+    if(S.t>.4&&S.t<9){S.pump=(S.pump||0)-dt;if(S.pump<=0){S.pump=.42;for(const h of [up,lo]){if(!h)continue;h.g.updateMatrixWorld(true);h.g.getWorldPosition(_hp);
+      _hd.set(0,h.upper?-1:1,0).transformDirection(h.g.matrixWorld);goreSpray(_hp,_hd,S.t<1.3?10:22,2.2+Math.random()*1.5)}}}
+    if(S.t>9)HZ.spurt.splice(k,1)}
+  // fear: heartbeat and red edges when a hunting monster is close
+  const fearT=near<14?Math.min(1,(14-near)/10):0;HZ.fear+=(fearT-HZ.fear)*Math.min(1,dt*2);
+  const rate=.9-.45*HZ.fear;HZ.beatT-=dt;let pulse=0;
+  if(HZ.fear>.05&&HZ.beatT<=0){HZ.beatT=rate;if(A){A.hb.setVolume(.4+.6*HZ.fear);playOnce(A.hb)}
+    if(HZ.fear>.4)for(const h of hands)h.gp?.hapticActuators?.[0]?.pulse?.(.15+.35*HZ.fear,60)}
+  pulse=Math.max(0,1-(rate-HZ.beatT)/.25);
+  {const hh=inVR?.32:2*.11*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*1.05,ww=inVR?.32:hh*camera.aspect;HZ.overlay.scale.set(ww/.5,hh/.5,1);HZ.overlayDeath.scale.set(ww/.5,hh/.5,1)}
+  const ov=Math.min(.95,HZ.fear*(.55+.45*pulse));HZ.overlay.visible=ov>.01;HZ.overlay.material.opacity=ov;
+  // death: blood all over the view, then it slowly fades
+  if(DEATH.active&&!HZ.deathWas){HZ.deathBlood=1}
+  HZ.deathWas=DEATH.active;if(HZ.deathBlood>0){HZ.deathBlood-=dt*.16}
+  HZ.overlayDeath.visible=HZ.deathBlood>.01;HZ.overlayDeath.material.opacity=Math.min(.8,HZ.deathBlood*1.1);
+}
+
+window.__monki={view(x,z,yw,p=0){rig.position.set(x,0,z);vel.set(0,0,0);yaw=yw;pitch=p},flash(){toggleFlash()},HZ,renderer,scene,camera,MONS,PHASE,NET,startGrab,get head(){return head},rig};
 }
 </script>
 </body>

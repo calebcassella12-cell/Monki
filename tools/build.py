@@ -1,6 +1,6 @@
 """Make the public web build of Monki from the project's index.html.
 Usage: python3 -I tools/build.py <source index.html> <output index.html>
-- adds net.js (free peer-to-peer multiplayer) right after the import map
+- adds net.js (multiplayer through public relay servers) right after the import map
 - removes the private test body option (it is not ours to publish)
 """
 import re, sys

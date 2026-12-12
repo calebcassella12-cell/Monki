@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Monki server check</title>
+<style>body{font:18px system-ui;background:#111;color:#eee;padding:20px}b.ok{color:#6f6}b.bad{color:#f66}</style></head><body>
+<h1>Monki server check</h1><div id="out">running…</div>
+<script type="module" src="net.js"></script>
+<script type="module">
+const out=document.getElementById('out');const lines={};const show=()=>out.innerHTML=Object.entries(lines).map(([k,v])=>`<p>${k}: ${v}</p>`).join('');
+const ok=t=>`<b class="ok">${t}</b>`,bad=t=>`<b class="bad">${t}</b>`;
+async function pair(label,brokers){
+  lines[label]='connecting…';show();
+  const mk=window.__monkiRoomApi;const code='monki-check'+Math.random().toString(36).slice(2,7);const t0=performance.now();
+  try{
+    const A=await mk({brokers}).join(code),B=await mk({brokers}).join(code);
+    const tc=Math.round(performance.now()-t0);
+    let n=0;const iv=setInterval(()=>{A.presence({s:{who:'A',t:performance.now(),n:n++}});B.presence({s:{who:'B',t:performance.now(),n}})},66);
+    await new Promise(r=>setTimeout(r,4000));clearInterval(iv);
+    const aSees=A.peers().find(p=>!p.sameTab&&p.presence?.s?.who==='B'),bSees=B.peers().find(p=>!p.sameTab&&p.presence?.s?.who==='A');
+    lines[label]=(aSees&&bSees?ok('PASS'):bad('FAIL'))+` connect ${tc} ms, A sees B: ${!!aSees} (n=${aSees?.presence?.s?.n}), B sees A: ${!!bSees} (n=${bSees?.presence?.s?.n}), servers A ${JSON.stringify(A.servers())}`;
+    await A.leave();await new Promise(r=>setTimeout(r,1500));
+    lines[label]+=`, after A leaves B sees ${B.peers().length-1} others`;await B.leave();
+  }catch(e){lines[label]=bad('FAIL '+(e.code||e.message))}
+  show();
+}
+setTimeout(async()=>{for(const b of window.__monkiBrokers)await pair(b,[b]);await pair('both servers (what the game uses)',window.__monkiBrokers);lines.done=ok('DONE');show()},300);
+</script></body></html>
