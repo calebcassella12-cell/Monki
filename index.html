@@ -1250,7 +1250,8 @@ function makeMonster(M){
   const R=makeRig(sc,'main',false);for(const id in R.worn)R.worn[id].visible=false;
   R.scene.traverse(o=>{if(o.isMesh&&o.material&&o.name!=='mouth'){o.material=o.material.clone();o.material.color.multiplyScalar(.75);if('roughness' in o.material)o.material.roughness=Math.max(.75,o.material.roughness??0);
     if(M.tint==='blue'){o.material.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb=vec3(diffuseColor.r*.6,diffuseColor.b*1.1+diffuseColor.g*.25,diffuseColor.g*1.25);{float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(vec3(l),diffuseColor.rgb,.45)*vec3(.32,.34,.42);}')};o.material.customProgramCacheKey=()=>'monblue2'}
-    else{o.material.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n{float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(vec3(l),diffuseColor.rgb,.35)*vec3(.4,.38,.3);}')};o.material.customProgramCacheKey=()=>'mongreen'}}});
+    else{o.material.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n{float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(vec3(l),diffuseColor.rgb,.35)*vec3(.4,.38,.3);}')};o.material.customProgramCacheKey=()=>'mongreen'}
+    {const ob=o.material.onBeforeCompile;M.bloodU=M.bloodU||{value:0};const U=M.bloodU;o.material.onBeforeCompile=sh=>{ob(sh);sh.uniforms.uBlood=U;sh.fragmentShader='uniform float uBlood;\nfloat hzH(vec2 i){return fract(sin(dot(i,vec2(12.9898,78.233)))*43758.5453);}\nfloat hzN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hzH(i),hzH(i+vec2(1,0)),f.x),mix(hzH(i+vec2(0,1)),hzH(i+vec2(1,1)),f.x),f.y);}\n'+sh.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.18,uBlood);').replace('#include <color_fragment>','#include <color_fragment>\n{float b=hzN(vMapUv*6.)*.6+hzN(vMapUv*20.)*.4;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.2,.0,.01)*(.6+.8*hzN(vMapUv*55.)),smoothstep(1.-uBlood,1.15-uBlood*.9,b+.25));}')};const ck=o.material.customProgramCacheKey;o.material.customProgramCacheKey=()=>ck()+'b'}}});
   for(const s of ['L','R']){const e=new THREE.Mesh(new THREE.SphereGeometry(.012,12,8),new THREE.MeshBasicMaterial({color:0xff1a1a}));
     const b=R.bones['eye_'+s];b.add(e);b.updateMatrixWorld(true);const w=wp(b,new THREE.Vector3());w.z-=.018*M.scale;e.position.copy(b.worldToLocal(w));}
   R.root.updateMatrixWorld(true);
@@ -1294,8 +1295,15 @@ const GUTM={flesh:new THREE.MeshPhysicalMaterial({map:FLESH,bumpMap:FLESH,bumpSc
   gut:new THREE.MeshPhysicalMaterial({color:0xb86a6a,roughness:.3,clearcoat:1,clearcoatRoughness:.08,bumpMap:FLESH,bumpScale:1.2,sheen:.5,sheenColor:0xff8080}),
   bone:new THREE.MeshStandardMaterial({color:0xe2d6bf,roughness:.55,bumpMap:FLESH,bumpScale:.4}),
   blood:SPLAT_T.map(t=>new THREE.MeshPhysicalMaterial({color:0x520006,alphaMap:t,transparent:true,roughness:.06,clearcoat:1,clearcoatRoughness:.03,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}))};
-function addInsides(g,upper){
+function addInsides(g,upper,neck){
   const d=upper?-1:1;   // which way the cut faces
+  if(neck){   // torn neck: small raw stump, a vertebra, the windpipe and ragged strands of meat
+    const cap=new THREE.Mesh(new THREE.CircleGeometry(1,32),GUTM.cap);cap.scale.set(.07,.065,1);cap.rotation.x=d>0?-Math.PI/2:Math.PI/2;cap.position.set(0,d*-.002,.01);g.add(cap);
+    const v=new THREE.Mesh(new THREE.CylinderGeometry(.014,.016,.03,8),GUTM.bone);v.position.set(0,d*.012,.035);g.add(v);
+    const guts=[];for(let k=0;k<4;k++){const pts=[];let p=new THREE.Vector3((Math.random()-.5)*.06,0,(Math.random()-.5)*.05);
+      for(let i=0;i<6;i++){pts.push(p.clone());p=p.clone().add(new THREE.Vector3((Math.random()-.5)*.04,d*(.012+Math.random()*.025),(Math.random()-.5)*.04))}
+      const tube=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),20,k?.004+Math.random()*.004:.009,6,false),k?GUTM.flesh:GUTM.gut);g.add(tube);guts.push(tube)}
+    return guts}
   const cap=new THREE.Mesh(new THREE.CircleGeometry(1,40),GUTM.cap);cap.scale.set(.15,.13,1);cap.rotation.x=d>0?-Math.PI/2:Math.PI/2;cap.position.set(0,d*-.002,.03);g.add(cap);
   // spine: a few vertebrae poking out of the cut
   for(let i=0;i<3;i++){const v=new THREE.Mesh(new THREE.CylinderGeometry(.022,.024,.022,10),GUTM.bone);v.position.set(0,d*(.012+i*.03),.11);g.add(v);
@@ -1312,25 +1320,25 @@ function addInsides(g,upper){
 const POOLS=[];
 const POOL_GEO=new THREE.PlaneGeometry(2,2).rotateX(-Math.PI/2);
 function bloodPool(x,z,size=1){const m=new THREE.Mesh(POOL_GEO,GUTM.blood[Math.floor(Math.random()*3)]);m.rotation.y=Math.random()*6.28;m.position.set(x,.008+Math.random()*.004,z);m.scale.setScalar(.05);
-  scene.add(m);POOLS.push({m,grow:(.3+Math.random()*.35)*size,life:60});while(POOLS.length>40){const q=POOLS.shift();scene.remove(q.m)}}
+  scene.add(m);POOLS.push({m,grow:(.3+Math.random()*.35)*size,life:300});while(POOLS.length>120){const q=POOLS.shift();scene.remove(q.m)}}
 // small splats where drops hit the floor (one instanced mesh)
-const SPL={im:null,n:300,next:0};
+const SPL={im:null,n:1500,next:0};
 function splat(x,y,z,s){if(!SPL.im){SPL.im=new THREE.InstancedMesh(POOL_GEO,GUTM.blood[1],SPL.n);SPL.im.frustumCulled=false;const z0=new THREE.Matrix4().makeScale(0,0,0);for(let i=0;i<SPL.n;i++)SPL.im.setMatrixAt(i,z0);scene.add(SPL.im)}
   const m=new THREE.Matrix4().compose(new THREE.Vector3(x,y+.006,z),new THREE.Quaternion().setFromAxisAngle(UP,Math.random()*6.28),new THREE.Vector3(s,1,s));
   SPL.im.setMatrixAt(SPL.next,m);SPL.next=(SPL.next+1)%SPL.n;SPL.im.instanceMatrix.needsUpdate=true}
 
 // ripped body: two copies of the player body cut at the waist, with the insides showing
 const RIPS=[];
-function makeHalf(upper){
-  const sc=skClone(SRC.main.proto);const g=new THREE.Group();g.add(sc);sc.rotation.y=Math.PI;sc.position.y=-.42;   // pivot at the waist
+function makeHalf(upper,cut=.42){
+  const sc=skClone(SRC.main.proto);const g=new THREE.Group();g.add(sc);sc.rotation.y=Math.PI;sc.position.y=-cut;const neck=cut>.5;   // pivot at the waist
   const plane=new THREE.Plane();
   sc.traverse(o=>{if(o.userData.item||o.name==='mouth'){o.visible=false;return}
     if(o.isMesh){o.material=o.material.clone();if(o.material.color)o.material.color.multiply(new THREE.Color(.85,.42,.4));o.material.side=THREE.DoubleSide;o.material.clippingPlanes=[plane];o.frustumCulled=false;
-      o.material.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <dithering_fragment>','#include <dithering_fragment>\nif(!gl_FrontFacing){float n=fract(sin(dot(floor(vViewPosition.xy*80.),vec2(12.9898,78.233)))*43758.5453);gl_FragColor=vec4(mix(vec3(.30,.01,.03),vec3(.62,.10,.12),n),1.);}')}}});
-  const guts=addInsides(g,upper);
-  scene.add(g);return {g,plane,upper,guts,vel:new THREE.Vector3(),spin:new THREE.Vector3(),free:false,life:40,drip:0,landed:false,held:null};
+      o.material.onBeforeCompile=sh=>{sh.fragmentShader='float hzH(vec2 i){return fract(sin(dot(i,vec2(12.9898,78.233)))*43758.5453);}\nfloat hzN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hzH(i),hzH(i+vec2(1,0)),f.x),mix(hzH(i+vec2(0,1)),hzH(i+vec2(1,1)),f.x),f.y);}\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n#ifdef USE_MAP\n{float b=hzN(vMapUv*7.)*.6+hzN(vMapUv*23.)*.4;float m=smoothstep(.42,.62,b);diffuseColor.rgb=mix(diffuseColor.rgb*.75,vec3(.2,.0,.01)*(.6+.8*hzN(vMapUv*60.)),m*.92);}\n#endif').replace('#include <dithering_fragment>','#include <dithering_fragment>\nif(!gl_FrontFacing){float n=fract(sin(dot(floor(vViewPosition.xy*80.),vec2(12.9898,78.233)))*43758.5453);gl_FragColor=vec4(mix(vec3(.30,.01,.03),vec3(.62,.10,.12),n),1.);}')}}});
+  const guts=addInsides(g,upper,neck);
+  scene.add(g);return {g,plane,upper,neck,guts,vel:new THREE.Vector3(),spin:new THREE.Vector3(),free:false,life:40,drip:0,landed:false,held:null};
 }
-const GORE={pts:null,pos:null,vel:null,life:null,n:1400,next:0};
+const GORE={pts:null,pos:null,vel:null,life:null,n:3000,next:0};
 function initGore(){const g=new THREE.BufferGeometry();GORE.pos=new Float32Array(GORE.n*3).fill(-999);GORE.vel=new Float32Array(GORE.n*3);GORE.life=new Float32Array(GORE.n);
   g.setAttribute('position',new THREE.BufferAttribute(GORE.pos,3));GORE.pts=new THREE.Points(g,new THREE.PointsMaterial({color:0x7a0008,size:.045,map:(()=>{const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d'),gr=x.createRadialGradient(13,13,1,16,16,15);gr.addColorStop(0,'#fff');gr.addColorStop(.3,'#c33');gr.addColorStop(1,'rgba(80,0,0,0)');x.fillStyle=gr;x.fillRect(0,0,32,32);return new THREE.CanvasTexture(c)})(),transparent:true,depthWrite:false}));GORE.pts.frustumCulled=false;scene.add(GORE.pts)}
 function goreBurst(p,n){for(let k=0;k<n;k++){const i=GORE.next;GORE.next=(GORE.next+1)%GORE.n;GORE.pos.set([p.x,p.y,p.z],i*3);
@@ -1354,7 +1362,7 @@ function updateRips(dt){
     q.m.material.opacity=.92;if(q.life<0){scene.remove(q.m);POOLS.splice(i,1)}}
   if(GORE.pts){const P=GORE.pos,V=GORE.vel;for(let i=0;i<GORE.n;i++){if(GORE.life[i]<=0)continue;GORE.life[i]-=dt;
     if(P[i*3+1]>.01){V[i*3+1]-=9.8*dt;P[i*3]+=V[i*3]*dt;P[i*3+1]+=V[i*3+1]*dt;P[i*3+2]+=V[i*3+2]*dt;
-      if(P[i*3+1]<=.01){if(Math.random()<.4)splat(P[i*3],0,P[i*3+2],.02+Math.random()*.06);GORE.life[i]=0}}
+      if(P[i*3+1]<=.01){if(Math.random()<.7)splat(P[i*3],0,P[i*3+2],.03+Math.random()*.09);GORE.life[i]=0}}
     if(GORE.life[i]<=0)P[i*3+1]=-999}GORE.pts.geometry.attributes.position.needsUpdate=true}
 }
 // --- death of this player
@@ -1433,6 +1441,42 @@ function pieceBetween(M,p){
       if(Math.abs(_ma.x)<c.h.x+.05&&Math.abs(_ma.z)<c.h.z+.05&&Math.abs(_ma.y)<c.h.y+.05)return pc}}
   return null;
 }
+// ---- navigation: a 0.5 m grid of the store; monsters follow the shortest way around shelves instead of getting stuck
+const NAV={c:.5,x0:-23.5,z0:-33.5,nx:94,nz:90,free:null,q:null};
+function navInit(){const N=NAV.nx*NAV.nz;NAV.free=new Uint8Array(N);NAV.q=new Int32Array(N);
+  for(let j=0;j<NAV.nz;j++)for(let i=0;i<NAV.nx;i++){const x=NAV.x0+(i+.5)*NAV.c,z=NAV.z0+(j+.5)*NAV.c;let ok=x>-23.2&&x<23.2&&z>-33.2&&z<11.3;
+    if(ok)for(const c of STATIC_B){if(c.max.y<.3||c.min.y>2.2)continue;const qx=Math.max(c.min.x,Math.min(c.max.x,x)),qz=Math.max(c.min.z,Math.min(c.max.z,z));if(Math.hypot(x-qx,z-qz)<MON_R*.95){ok=false;break}}
+    NAV.free[j*NAV.nx+i]=ok?1:0}}
+const navCell=(x,z)=>{const i=Math.floor((x-NAV.x0)/NAV.c),j=Math.floor((z-NAV.z0)/NAV.c);return i<0||j<0||i>=NAV.nx||j>=NAV.nz?-1:j*NAV.nx+i};
+function navNearestFree(k){if(k>=0&&NAV.free[k])return k;const i0=k<0?0:k%NAV.nx,j0=k<0?0:Math.floor(k/NAV.nx);
+  for(let r=1;r<12;r++)for(let dj=-r;dj<=r;dj++)for(let di=-r;di<=r;di++){if(Math.max(Math.abs(di),Math.abs(dj))!==r)continue;const i=i0+di,j=j0+dj;if(i<0||j<0||i>=NAV.nx||j>=NAV.nz)continue;const q=j*NAV.nx+i;if(NAV.free[q])return q}
+  return -1}
+const NB=[[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,1.414],[1,-1,1.414],[-1,1,1.414],[-1,-1,1.414]];
+// distance field from the goal (Dijkstra-ish with a bucket queue on whole steps; cheap at 8.5k cells)
+function navField(M,gx,gz){const N=NAV.nx*NAV.nz;if(!M.nd)M.nd=new Float32Array(N);const D=M.nd;D.fill(1e9);
+  const g=navNearestFree(navCell(gx,gz));if(g<0)return false;D[g]=0;const Q=NAV.q;let h=0,t=0;Q[t++]=g;
+  while(h<t){const k=Q[h++],i=k%NAV.nx,j=(k-i)/NAV.nx,dk=D[k];
+    for(const [di,dj,w] of NB){const a=i+di,b=j+dj;if(a<0||b<0||a>=NAV.nx||b>=NAV.nz)continue;const q=b*NAV.nx+a;if(!NAV.free[q])continue;
+      if(di&&dj&&(!NAV.free[j*NAV.nx+a]||!NAV.free[b*NAV.nx+i]))continue;
+      const nd=dk+w;if(nd<D[q]-1e-4){D[q]=nd;if(t<N)Q[t++]=q;else{}}}}
+  M.ng=g;return true}
+function navClear(ax,az,bx,bz){const L=Math.hypot(bx-ax,bz-az),n=Math.ceil(L/.2);for(let k=1;k<=n;k++){const c=navCell(ax+(bx-ax)*k/n,az+(bz-az)*k/n);if(c<0||!NAV.free[c])return false}return true}
+const _nw=new THREE.Vector3();
+// where to walk next on the way to goal
+function navNext(M,goal,dt){
+  if(!NAV.free)navInit();
+  M.nT=(M.nT||0)-dt;const gk=navCell(goal.x,goal.z);
+  if(M.nT<=0||gk!==M.ngk){M.nT=.3;M.ngk=gk;if(!navField(M,goal.x,goal.z))return _nw.copy(goal)}
+  if(navClear(M.pos.x,M.pos.z,goal.x,goal.z))return _nw.copy(goal);   // straight line is free: go straight
+  let k=navNearestFree(navCell(M.pos.x,M.pos.z));if(k<0)return _nw.copy(goal);
+  const D=M.nd;let best=k;
+  for(let step=0;step<8;step++){const i=best%NAV.nx,j=(best-i)/NAV.nx;let nb=best,nd=D[best];
+    for(const [di,dj] of NB){const a=i+di,b=j+dj;if(a<0||b<0||a>=NAV.nx||b>=NAV.nz)continue;const q=b*NAV.nx+a;if(NAV.free[q]&&D[q]<nd){nd=D[q];nb=q}}
+    if(nb===best)break;const x=NAV.x0+(nb%NAV.nx+.5)*NAV.c,z=NAV.z0+(Math.floor(nb/NAV.nx)+.5)*NAV.c;
+    if(step>0&&!navClear(M.pos.x,M.pos.z,x,z))break;best=nb}
+  if(best===k&&D[k]>=1e9)return _nw.copy(goal);
+  return _nw.set(NAV.x0+(best%NAV.nx+.5)*NAV.c,0,NAV.z0+(Math.floor(best/NAV.nx)+.5)*NAV.c)}
+function randomFreeSpot(out){if(!NAV.free)navInit();for(let n=0;n<200;n++){const k=Math.floor(Math.random()*NAV.free.length);if(NAV.free[k])return out.set(NAV.x0+(k%NAV.nx+.5)*NAV.c,0,NAV.z0+(Math.floor(k/NAV.nx)+.5)*NAV.c)}return out.set(0,0,-10)}
 function turnTo(M,x,z,dt,rate=6){const want=Math.atan2(-(x-M.pos.x),-(z-M.pos.z));let d=want-M.yaw;d=Math.atan2(Math.sin(d),Math.cos(d));M.yaw+=d*Math.min(1,dt*rate)}
 function stunMonster(M,fromNet){
   if(!M.R||M.state===2)return;
@@ -1451,13 +1495,48 @@ function updateMonsters(dt){
   for(const M of MONS)updateMonster(M,dt,host,hostS,tg);
   updateRips(dt);
 }
+// the three ways a monster kills: 0 rip in half, 1 tear the head off, 2 slam you into the floor until you burst
+const _kp=new THREE.Vector3(),_kq=new THREE.Vector3();
+function killPose(M,t,hold,fw,rt,S,up,lo){
+  const lift=v=>{v.y+=.6;return v},sh=Math.sin(t*38)*.03*Math.min(1,t*2);   // violent shaking while it holds you
+  if(M.kill===1){
+    if(t<1.7){lo.g.position.copy(hold).addScaledVector(rt,.08).y-=.1;lo.g.position.x+=sh;lo.g.rotation.set(.2,M.yaw,sh*3);
+      const pull=Math.max(0,t-.5)*.09;up.g.position.copy(lo.g.position).y+=.012+pull;up.g.position.addScaledVector(rt,-pull*.6);up.g.rotation.set(-.3*pull*8,M.yaw,-pull*4);
+      M.arm[0].T.copy(up.g.position).y+=.08;M.arm[1].T.copy(lo.g.position);
+      if(t>.6&&Math.random()<.5){lo.g.getWorldPosition(_kp);_kp.y+=.02;goreBurst(_kp,2)}}
+    else{if(!up.free){up.free=true;up.vel.copy(rt).multiplyScalar(-2.4).add(fw.clone().multiplyScalar(2.2)).y=4.2;up.spin.set(9,3,-6);
+        lo.g.getWorldPosition(_kp);goreBurst(_kp,260);gibBurst(_kp,14);hzWallSpray(_kp,40)}
+      if(t<2.7){lo.g.position.copy(hold).y-=.1;lo.g.position.x+=sh*.5;M.arm[1].T.copy(lo.g.position);M.arm[0].T.copy(lift(hold.clone().addScaledVector(rt,-1.2*S)))}
+      else{if(!lo.free){lo.free=true;lo.vel.copy(fw).multiplyScalar(1.2).y=1;lo.spin.set(-3,0,2)}
+        M.arm[0].T.copy(lift(hold.clone().addScaledVector(rt,-1.2*S)));M.arm[1].T.copy(lift(hold.clone().addScaledVector(rt,1.2*S)))}}
+    return}
+  if(M.kill===2){
+    if(t<2.6){const ph=(t%.85)/.85,n=Math.floor(t/.85);   // raise high, then smash down
+      const y=ph<.55?hold.y+.2+ph/.55*.9:Math.max(.12,hold.y+1.1-(ph-.55)/.45*2.2);
+      _kp.copy(hold).addScaledVector(fw,.25);_kp.y=y;up.g.position.copy(_kp).y+=.0;lo.g.position.copy(_kp);
+      up.g.rotation.set(ph<.55?-.6:.9,M.yaw,0);lo.g.rotation.copy(up.g.rotation);
+      if(y<=.13&&M.slams<=n){M.slams=n+1;_kp.y=.15;goreBurst(_kp,90+n*60);splat(_kp.x,0,_kp.z,.25+n*.12);bloodPool(_kp.x,_kp.z,1+n*.4);gibBurst(_kp,4+n*5);hzWallSpray(_kp,12+n*8);
+        const A=HZ.audio;if(A)playOnce(A.mons[M.i].thud);for(const h of hands)h.gp?.hapticActuators?.[0]?.pulse?.(1,120)}
+      M.arm[0].T.copy(up.g.position).addScaledVector(rt,-.12);M.arm[1].T.copy(up.g.position).addScaledVector(rt,.12)}
+    else{if(!up.free){up.free=lo.free=true;up.vel.copy(rt).multiplyScalar(-2).y=1.5;lo.vel.copy(rt).multiplyScalar(2).y=1.2;up.spin.set(2,0,-5);lo.spin.set(-2,0,6);
+        up.g.getWorldPosition(_kp);goreBurst(_kp,320);gibBurst(_kp,30);bloodPool(_kp.x,_kp.z,2.2);hzWallSpray(_kp,50)}
+      M.arm[0].T.copy(lift(hold.clone().addScaledVector(rt,-1.2*S)));M.arm[1].T.copy(lift(hold.clone().addScaledVector(rt,1.2*S)))}
+    return}
+  // 0: pull apart at the waist
+  if(t<1.3){const spread=.15+t*.05;up.g.position.copy(hold).addScaledVector(rt,-spread).y+=.12;lo.g.position.copy(hold).addScaledVector(rt,spread).y-=.12;
+    up.g.position.x+=sh;lo.g.position.x-=sh;up.g.rotation.set(0,M.yaw,.5);lo.g.rotation.set(0,M.yaw,-.5);
+    if(t>.5&&Math.random()<.6){_kp.copy(hold);goreBurst(_kp,3)}}
+  else if(!up.free){up.free=lo.free=true;up.vel.copy(rt).multiplyScalar(-3).add(fw.clone().multiplyScalar(1.5)).y=3;lo.vel.copy(rt).multiplyScalar(3).add(fw.clone().multiplyScalar(1.5)).y=2;
+    up.spin.set(3,0,-4);lo.spin.set(-2,0,5);goreBurst(hold,300);bloodPool(hold.x,hold.z,1.6);gibBurst(hold,24);hzWallSpray(hold,45)}
+  M.arm[0].T.copy(t<1.3?up.g.position:lift(hold.clone().addScaledVector(rt,-1.2*S)));M.arm[1].T.copy(t<1.3?lo.g.position:lift(hold.clone().addScaledVector(rt,1.2*S)));
+}
 function updateMonster(M,dt,host,hostS,tg){
   M.remote=!host;
   const prev=_mt.copy(M.pos);
   if(host){
     M.cool-=dt;
     if(M.state===3||M.stun>0){M.stun-=dt;M.state=3;if(M.stun<=0){M.stun=0;M.state=0;M.cool=1.5}}
-    else if(M.state===2){M.t+=dt;if(M.t>4.2){M.state=0;M.cool=6;M.victim=null;M.tgt=null;M.pos.copy(M.home)}}
+    else if(M.state===2){M.t+=dt;if(M.t>(M.grabId%3===2?5.4:4.4)){M.state=0;M.cool=6;M.victim=null;M.tgt=null;M.pos.copy(M.home)}}
     else{
       // 1. look for players: close by, or in view with nothing solid in between
       M.senseT-=dt;let best=null;
@@ -1479,17 +1558,22 @@ function updateMonster(M,dt,host,hostS,tg){
       if(M.state===4){const pc=PIECES[M.atk];turnTo(M,pc.col.c.x,pc.col.c.z,dt);
         M.swingT+=dt;if(M.swingT>.9){M.swingT=0;M.swingN++;hitPiece(pc)}}
       else if(goal){
-        _mv.set(goal.x-M.pos.x,0,goal.z-M.pos.z);const L=_mv.length();
-        if(L>.05){turnTo(M,goal.x,goal.z,dt);const sp=3.3*Math.min(1,L);
+        const dG=Math.hypot(goal.x-M.pos.x,goal.z-M.pos.z),wp=navNext(M,goal,dt);
+        _mv.set(wp.x-M.pos.x,0,wp.z-M.pos.z);const L=_mv.length();
+        if(L>.05){turnTo(M,wp.x,wp.z,dt,8);const sp=(M.seen&&dG<6?6.2:4.6)*Math.min(1,dG);   // fast, and lunges when it's close
           const blk=monStep(M,_mv.x/L*sp*dt,_mv.z/L*sp*dt);
           if(blk?.piece){M.state=4;M.atk=blk.id;M.swingT=Math.max(M.swingT,.3)+dt;if(M.swingT>.9){M.swingT=0;M.swingN++;hitPiece(blk.piece)}}
           else if(blk&&!M.seen)M.tgt=null}
-      }else if(M.state===0){   // wander: walk straight, turn when blocked or bored
-        M.wT-=dt;if(M.wT<=0){M.wT=3+Math.random()*4;M.wdir+=(Math.random()-.5)*2.5}
-        const dx=-Math.sin(M.wdir)*1.3*dt,dz=-Math.cos(M.wdir)*1.3*dt;
-        if(monStep(M,dx,dz)){M.wdir+=Math.PI*(.5+Math.random());M.wT=2+Math.random()*3}
-        let d=M.wdir-M.yaw;d=Math.atan2(Math.sin(d),Math.cos(d));M.yaw+=d*Math.min(1,dt*3);
+      }else if(M.state===0){   // prowl: walk to random spots around the store, the shortest way round the shelves
+        if(!M.wgoal)M.wgoal=randomFreeSpot(new THREE.Vector3());
+        M.wT-=dt;if(M.wT<=0||Math.hypot(M.wgoal.x-M.pos.x,M.wgoal.z-M.pos.z)<1){M.wT=12+Math.random()*8;randomFreeSpot(M.wgoal)}
+        const wp=navNext(M,M.wgoal,dt);_mv.set(wp.x-M.pos.x,0,wp.z-M.pos.z);const L=_mv.length();
+        if(L>.05){turnTo(M,wp.x,wp.z,dt,4);const blk=monStep(M,_mv.x/L*2*dt,_mv.z/L*2*dt);if(blk){M.bumpT=(M.bumpT||0)+dt;if(M.bumpT>.4){M.bumpT=0;randomFreeSpot(M.wgoal);M.nT=0}}}
       }
+      // never stuck: if it tried to move but barely did for a second, shove it to the nearest open spot and pick a new route
+      {const mv=Math.hypot(M.pos.x-prev.x,M.pos.z-prev.z);M.stuckT=(M.state===0||M.state===1)&&mv<.25*dt?(M.stuckT||0)+dt:0;
+       if(M.stuckT>1){M.stuckT=0;if(!NAV.free)navInit();const k=navNearestFree(navCell(M.pos.x,M.pos.z));if(k>=0){M.pos.x=NAV.x0+(k%NAV.nx+.5)*NAV.c;M.pos.z=NAV.z0+(Math.floor(k/NAV.nx)+.5)*NAV.c}
+         M.nT=0;if(M.wgoal)randomFreeSpot(M.wgoal)}}
       const t=M.tgt&&tg.find(t=>t.id===M.tgt);
       M.pitch=t?Math.max(-.5,Math.min(.6,Math.atan2(t.p.y-M.eyeH,Math.hypot(t.p.x-M.pos.x,t.p.z-M.pos.z)))):-.1;
     }
@@ -1507,7 +1591,7 @@ function updateMonster(M,dt,host,hostS,tg){
   // grab sequence (on every client): pick up the victim, rip, drop
   if(M.state===2&&M.grabId!==M.seenGrab){M.seenGrab=M.grabId;
     if(M.victim===(myPeer||'me'))startDeath(M);
-    const up=makeHalf(true),lo=makeHalf(false);RIPS.push(up,lo);M.hands=[up,lo];M.ripT=0}
+    M.kill=M.grabId%3;const cut=M.kill===1?.6:.42;const up=makeHalf(true,cut),lo=makeHalf(false,cut);RIPS.push(up,lo);M.hands=[up,lo];M.ripT=0;M.slams=0}
   const moved=Math.hypot(M.pos.x-prev.x,M.pos.z-prev.z);M.speed=moved/Math.max(dt,1e-3);
   // pose: head height bobs with each step, arms knuckle-walk
   M.bob+=moved*2.2;
@@ -1519,13 +1603,7 @@ function updateMonster(M,dt,host,hostS,tg){
   if(M.state===2){
     M.ripT+=dt;const t=M.ripT,hold=headW.clone().addScaledVector(fw,1.1).add(new THREE.Vector3(0,-.55,0));
     const [up,lo]=M.hands;
-    if(up&&lo){
-      if(t<1.3){const spread=.15+t*.05;up.g.position.copy(hold).addScaledVector(rt,-spread).y+=.12;lo.g.position.copy(hold).addScaledVector(rt,spread).y-=.12;
-        up.g.rotation.set(0,M.yaw,.5);lo.g.rotation.set(0,M.yaw,-.5)}
-      else if(!up.free){up.free=lo.free=true;up.vel.copy(rt).multiplyScalar(-3).add(fw.clone().multiplyScalar(1.5)).y=3;lo.vel.copy(rt).multiplyScalar(3).add(fw.clone().multiplyScalar(1.5)).y=2;
-        up.spin.set(3,0,-4);lo.spin.set(-2,0,5);goreBurst(hold,140);bloodPool(hold.x,hold.z)}
-      const lift=v=>{v.y+=.6;return v};M.arm[0].T.copy(t<1.3?up.g.position:lift(hold.clone().addScaledVector(rt,-1.2*S)));M.arm[1].T.copy(t<1.3?lo.g.position:lift(hold.clone().addScaledVector(rt,1.2*S)));
-    }
+    if(up&&lo)killPose(M,t,hold,fw,rt,S,up,lo);
     M.arm.forEach(A=>{A.curls=[1,1,1];A.cq.setFromEuler(new THREE.Euler(0,M.yaw,0,'YXZ'))});
   }else{
     M.arm.forEach((A,j)=>{const side=j?1:-1;
@@ -1684,12 +1762,12 @@ if(MAP==='store'){
   let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
   for(const x of SH_X)for(const [z0,z1] of SECT){const segL=(z1-z0)/6;
     for(let sgi=0;sgi<6;sgi++)for(const sd of [-1,1])for(let k=0;k<5;k++){
-      if(rnd()<.08)continue;   // a few picked-clean gaps
+      if(rnd()<.55)continue;   // most of the store has been picked clean
       const ti=Math.floor(rnd()*6),T=FOOD_T[ti],di=Math.floor(rnd()*4),col=0xffffff;
       const xi=x+sd*(.55-T.d/2-.025);
-      for(let z=z0+sgi*segL+.06+T.w/2;z<z0+(sgi+1)*segL-.04-T.w/2;z+=T.w+.012){if(rnd()<.12)continue;spots.push([ti,col,xi,LV[k]+T.h/2+.001,z,di])}}}
+      for(let z=z0+sgi*segL+.06+T.w/2;z<z0+(sgi+1)*segL-.04-T.w/2;z+=T.w+.012){if(rnd()<.62)continue;spots.push([ti,col,xi,LV[k]+T.h/2+.001,z,di])}}}
   for(const [px,pz] of [[-19,-3.5],[-14,-3.5],[-19,.5],[-14,.5]]){const col=FOOD_T[6].cols[Math.floor(rnd()*4)];   // produce stands: fruit piles on top
-    for(let i=0;i<28;i++)for(let j=0;j<14;j++){if(rnd()<.1)continue;spots.push([6,col,px-1.35+i*.1,.945,pz-.65+j*.1,0])}}
+    for(let i=0;i<28;i++)for(let j=0;j<14;j++){if(rnd()<.8)continue;spots.push([6,col,px-1.35+i*.1,.945,pz-.65+j*.1,0])}}
   // one instanced mesh per type and per half of the store (so the half behind you can be skipped)
   const byKey={};for(const s of spots){const k=s[0]+(s[2]<0?'L':'R')+(s[4]<-17?'B':'F');(byKey[k]||(byKey[k]=[])).push(s)}
   for(const k in byKey){const list=byKey[k],T=FOOD_T[list[0][0]];
@@ -1893,11 +1971,13 @@ function updateGrab(dt,inVR){
     if(d.life<0){scene.remove(d.m);DEBRIS.splice(i,1)}}
 }
 const _lq=new THREE.Quaternion(),_ln=new THREE.Vector3();
+// a thrown food item that hit a monster bursts and is gone (each one works once)
+function foodPop(L){burst(L.mesh.position,18);scene.remove(L.mesh);if(L.body&&PH.w)PH.w.removeBody(L.body);const i=LOOSE.indexOf(L);if(i>=0)LOOSE.splice(i,1)}
 function stepLoose(L,dt){
   const m=L.mesh,b=L.body;
   if(L.armed>0){L.armed-=dt;   // thrown food that hits a monster stuns it
     for(const M of MONS){if(!M.R)continue;const dx=m.position.x-M.pos.x,dz=m.position.z-M.pos.z;
-      if(Math.hypot(dx,dz)<1.1&&m.position.y>.2&&m.position.y<M.eyeH+.5){stunMonster(M);L.armed=0;if(b)b.velocity.set(dx*2,1.5,dz*2);break}}}
+      if(Math.hypot(dx,dz)<1.1&&m.position.y>.2&&m.position.y<M.eyeH+.5){stunMonster(M);L.armed=0;L.used=true;foodPop(L);break}}}
 }
 // --- sharing forts with the room: each player sends the pieces they last moved; the monster host sends damage
 function fortSnapshot(o){
@@ -2215,6 +2295,28 @@ function gibStep(dt){const G=HZ.gib;if(!G.im)return;let any=false;
       if(p.y<.02){p.y=.02;if(Math.abs(v.y)>1.2){splat(p.x,0,p.z,.06+Math.random()*.08);v.y=-v.y*.25;v.x*=.5;v.z*=.5}else{G.rest[i]=true;splat(p.x,0,p.z,.08)}}}
     const s=G.life[i]<=0?0:Math.min(1,G.life[i]/2);_gs.setScalar(s);_gq.setFromEuler(G.r[i]);_gm.compose(p,_gq,_gs);G.im.setMatrixAt(i,_gm)}
   if(any)G.im.instanceMatrix.needsUpdate=true}
+// blood thrown onto nearby walls, shelves and the floor: rays out from the kill, a splat wherever each one lands
+const WSP={im:null,n:500,next:0};
+const _wd=new THREE.Vector3(),_wn=new THREE.Vector3(),_wq=new THREE.Quaternion(),_wm=new THREE.Matrix4(),_ws=new THREE.Vector3(),_wz=new THREE.Vector3(0,0,1),_wr=new THREE.Quaternion();
+function hzWallSpray(p,n){
+  if(!STATIC_B)return;
+  if(!WSP.im){const m=new THREE.MeshStandardMaterial({color:0x5a0006,emissive:0x140000,alphaMap:SPLAT_T[0],transparent:true,roughness:.15,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4});
+    WSP.im=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),m,WSP.n);WSP.im.frustumCulled=false;const z=new THREE.Matrix4().makeScale(0,0,0);for(let i=0;i<WSP.n;i++)WSP.im.setMatrixAt(i,z);scene.add(WSP.im)}
+  for(let k=0;k<n;k++){const a=Math.random()*6.283;_wd.set(Math.cos(a),Math.random()*.9-.35,Math.sin(a)).normalize();
+    let best=4.5,nx=0,ny=0,nz=0;
+    if(_wd.y<-.01){const tf=-p.y/_wd.y;if(tf<best){best=tf;nx=0;ny=1;nz=0}}
+    for(const c of STATIC_B){let t0=0,t1=best,ax=-1;
+      const o=[p.x,p.y,p.z],d=[_wd.x,_wd.y,_wd.z],mn=[c.min.x,c.min.y,c.min.z],mx=[c.max.x,c.max.y,c.max.z];let ok=true;
+      for(let q=0;q<3;q++){if(Math.abs(d[q])<1e-9){if(o[q]<mn[q]||o[q]>mx[q]){ok=false;break}continue}
+        let u=(mn[q]-o[q])/d[q],v=(mx[q]-o[q])/d[q];if(u>v){const w=u;u=v;v=w}if(u>t0){t0=u;ax=q}t1=Math.min(t1,v);if(t0>t1){ok=false;break}}
+      if(ok&&ax>=0&&t0<best&&t0>.02){best=t0;nx=ax===0?-Math.sign(d[0]):0;ny=ax===1?-Math.sign(d[1]):0;nz=ax===2?-Math.sign(d[2]):0}}
+    if(best>=4.5)continue;
+    _wn.set(nx,ny,nz);_ws.copy(p).addScaledVector(_wd,best).addScaledVector(_wn,.012);
+    const sz=(.18+Math.random()*.4)*(1.4-best/4.5);
+    if(ny===1){splat(_ws.x,0,_ws.z,sz*.6);continue}
+    _wq.setFromUnitVectors(_wz,_wn);_wr.setFromAxisAngle(_wz,Math.random()*6.28);_wq.multiply(_wr);
+    _wm.compose(_ws,_wq,new THREE.Vector3(sz,sz*(1+Math.random()*.8),1));WSP.im.setMatrixAt(WSP.next,_wm);WSP.next=(WSP.next+1)%WSP.n}
+  if(WSP.im)WSP.im.instanceMatrix.needsUpdate=true}
 // arterial spurts: a ripped half pumps blood out of the cut in pulses for a few seconds
 function goreSpray(p,dir,n,sp){for(let k=0;k<n;k++){const i=GORE.next;GORE.next=(GORE.next+1)%GORE.n;GORE.pos.set([p.x,p.y,p.z],i*3);
   GORE.vel.set([dir.x*sp+(Math.random()-.5)*1.2,dir.y*sp+(Math.random()-.5)*1.2+.8,dir.z*sp+(Math.random()-.5)*1.2],i*3);GORE.life[i]=3}}
@@ -2298,16 +2400,16 @@ function horrorStep(dt,inVR){
       if(Math.floor(M.bob/Math.PI)!==HZ.bobWas[i]){HZ.bobWas[i]=Math.floor(M.bob/Math.PI);if(d<30)playOnce(m.thud)}
       if(M.state===2&&HZ.monWas[i]!==2){playOnce(m.rip);HZ.bloody[i]=30}}
     else if(M.state===2&&HZ.monWas[i]!==2)HZ.bloody[i]=30;
-    if(M.state===2&&HZ.monWas[i]!==2){HZ.spurt.push({M,t:0})}
+    if(M.state===2&&HZ.monWas[i]!==2){HZ.spurt.push({M,t:0});M.kills=(M.kills||0)+1}
+    if(M.bloodU){const want=Math.min(.85,(M.kills||0)*.3);M.bloodU.value+=(want-M.bloodU.value)*Math.min(1,dt*.8)}
     if(HZ.bloody[i]>0){HZ.bloody[i]-=dt;if(Math.random()<dt*14){_hp.set(M.pos.x-Math.sin(M.yaw)*.5*M.scale*.4,M.eyeH-.35,M.pos.z-Math.cos(M.yaw)*.5*M.scale*.4);goreBurst(_hp,1)}}
     HZ.monWas[i]=M.state});
   if(A)A.stT-=dt;
   // ripping: gibs fly out when the body comes apart, and the halves pump blood
   for(let k=HZ.spurt.length-1;k>=0;k--){const S=HZ.spurt[k];S.t+=dt;const M=S.M,[up,lo]=M.hands||[];
-    if(S.t>1.3&&!S.gibbed){S.gibbed=true;if(up)gibBurst(up.g.getWorldPosition(_hp),26)}
-    if(S.t>.4&&S.t<9){S.pump=(S.pump||0)-dt;if(S.pump<=0){S.pump=.42;for(const h of [up,lo]){if(!h)continue;h.g.updateMatrixWorld(true);h.g.getWorldPosition(_hp);
-      _hd.set(0,h.upper?-1:1,0).transformDirection(h.g.matrixWorld);goreSpray(_hp,_hd,S.t<1.3?10:22,2.2+Math.random()*1.5)}}}
-    if(S.t>9)HZ.spurt.splice(k,1)}
+    if(S.t>.4&&S.t<14){S.pump=(S.pump||0)-dt;if(S.pump<=0){S.pump=.38;for(const h of [up,lo]){if(!h)continue;h.g.updateMatrixWorld(true);h.g.getWorldPosition(_hp);
+      _hd.set(0,h.upper?-1:1,0).transformDirection(h.g.matrixWorld);goreSpray(_hp,_hd,S.t<1.3?14:Math.max(6,40-S.t*2.5),(2.6+Math.random()*1.8)*Math.max(.35,1-S.t/16))}}}
+    if(S.t>14)HZ.spurt.splice(k,1)}
   // fear: heartbeat and red edges when a hunting monster is close
   const fearT=near<14?Math.min(1,(14-near)/10):0;HZ.fear+=(fearT-HZ.fear)*Math.min(1,dt*2);
   const rate=.9-.45*HZ.fear;HZ.beatT-=dt;let pulse=0;
@@ -2322,7 +2424,7 @@ function horrorStep(dt,inVR){
   HZ.overlayDeath.visible=HZ.deathBlood>.01;HZ.overlayDeath.material.opacity=Math.min(.8,HZ.deathBlood*1.1);
 }
 
-window.__monki={view(x,z,yw,p=0){rig.position.set(x,0,z);vel.set(0,0,0);yaw=yw;pitch=p},flash(){toggleFlash()},HZ,renderer,scene,camera,MONS,PHASE,NET,startGrab,get head(){return head},rig};
+window.__monki={SRC,view(x,z,yw,p=0){rig.position.set(x,0,z);vel.set(0,0,0);yaw=yw;pitch=p},flash(){toggleFlash()},HZ,renderer,scene,camera,MONS,PHASE,NET,startGrab,get head(){return head},rig};
 }
 </script>
 </body>
