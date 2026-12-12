@@ -381,7 +381,7 @@ const penetrates=(p,r)=>colliders.some(c=>hit(c,p,r)>0);
 const SPAWN=new THREE.Vector3(0,0.05,3);
 const vel=new THREE.Vector3();                 // body velocity (the "rigidbody")
 const HAND_R=0.03, HEAD_R=0.15, BODY_DROP=0.3, ARM=1.5, UNSTICK=1,
-      VEL_LIMIT=0.3, MAX_JUMP=8, JUMP_MULT=1.3, HIST_N=8, G=-9.8;
+      VEL_LIMIT=0.3, MAX_JUMP=10, JUMP_MULT=1.45, HIST_N=8, G=-9.8;
 const velHist=Array.from({length:HIST_N},()=>new THREE.Vector3());let velIdx=0;
 const velAvg=new THREE.Vector3(), lastPos=new THREE.Vector3(), lastHead=new THREE.Vector3();
 let yaw=0,needsInit=true,run={t0:0,got:0,done:false,best:null};
@@ -587,11 +587,11 @@ addEventListener('pointermove',e=>{if(!desktop||!(drag||document.pointerLockElem
   yaw-=e.movementX*.0025;pitch=Math.max(-1.4,Math.min(1.4,pitch-e.movementY*.0025))});
 
 // ---------- tuning: live-adjustable body settings, saved on this device ----------
-const TUNE_DEF={arm:1.15,max:2.4,size:.72,pitch:30,yaw:0,roll:0,fwd:0,up:0,trk:1,wrist:0,bend:75};
+const TUNE_DEF={arm:1.35,max:2.4,size:.72,pitch:30,yaw:0,roll:0,fwd:0,up:0,trk:1,wrist:0,bend:75};
 const TUNE_ROWS=[['arm','Arm length',.05,.6,3,'x'],['max','Max stretch',.05,1,4,'x'],['size','Hand size',.02,.3,1.5,'x'],
   ['pitch','Hand tilt up/down',5,-90,90,'°'],['yaw','Hand turn in/out',5,-90,90,'°'],['roll','Hand roll',5,-90,90,'°'],
   ['fwd','Hand forward',.5,-10,10,'cm'],['up','Hand up',.5,-10,10,'cm'],['trk','Use arm tracking',1,0,1,''],['wrist','Straight wrist',1,0,1,''],['bend','Wrist bend limit',5,0,90,'°']];
-let TUNE={...TUNE_DEF};try{Object.assign(TUNE,JSON.parse(localStorage.getItem('monki-tune-v5')||'{}'))}catch(e){}
+let TUNE={...TUNE_DEF};try{Object.assign(TUNE,JSON.parse(localStorage.getItem('monki-tune-v5')||'{}'));if(!localStorage.getItem('monki-arm-v6')){TUNE.arm=Math.max(TUNE.arm,1.35);localStorage.setItem('monki-arm-v6','1');localStorage.setItem('monki-tune-v5',JSON.stringify(TUNE))}}catch(e){}
 const saveTune=()=>{try{localStorage.setItem('monki-tune-v5',JSON.stringify(TUNE))}catch(e){}};
 // hand adjustment in the controller's grip frame (mirrored for the left hand)
 function tuneQ(side,out){return out.setFromEuler(new THREE.Euler(THREE.MathUtils.degToRad(TUNE.pitch),THREE.MathUtils.degToRad(TUNE.yaw)*side,THREE.MathUtils.degToRad(TUNE.roll)*side,'XYZ'))}
@@ -628,7 +628,7 @@ function updateTune(dt){
 }
 
 const BODY_CFG={
-  main:{file:'main-body.json',slim:0,mouthY:.613,mouthZ:.105,eyeFwd:.0}};
+  main:{file:'main-body.json',slim:0,mouthY:.613,mouthZ:.105,eyeFwd:-.05}};
 let bodyChoice='main';try{bodyChoice=localStorage.getItem('monki-body')||'main'}catch(e){}
 if(!BODY_CFG[bodyChoice])bodyChoice='main';
 const TWIST_SHARE=1;
@@ -742,7 +742,7 @@ function readMyArms(inVR){
   return ARM_IN;
 }
 function poseTestBody(headW,headQ,inVR,showHead){   // this player's own body
-  const R=curRig();if(!R)return;
+  let R=curRig();if(!R)return;if(BUT.on&&BUT.monR){R.root.visible=false;R=BUT.monR}
   arms.forEach(a=>[a.upper,a.lower,a.sh,a.el,a.wr,a.fist].forEach(o=>o.visible=false));monkey.visible=false;
   hands.forEach(h=>{if(h.hd)h.hd.g.visible=false});
   poseSkin(R,headW,headQ,bodyYaw,readMyArms(inVR),showHead);
@@ -1240,7 +1240,7 @@ function updateFlash(inVR){
 // ---------- the monsters: two giant monkeys (green and blue) that hunt players in the store ----------
 // No pathfinding: a monster walks around until it SEES you, then comes straight at you.
 // Fort pieces in the way get smashed (10 hits each).
-const MON_ON=MAP==='store';
+const MON_ON=false;   // the computer monsters are gone: a player is the monster now (X to try it)
 const MONS=[{tint:'green',home:new THREE.Vector3(-15,0,-31)},{tint:'blue',home:new THREE.Vector3(15,0,-31)}].map((d,i)=>({i,tint:d.tint,home:d.home,
   R:null,scale:2.6,pos:d.home.clone(),yaw:0,pitch:0,state:0,grabId:0,victim:null,t:0,speed:0,cool:10+i*4,hands:[null,null],bob:0,ripT:-1,seenGrab:0,eyeH:0,remote:false,
   tgt:null,last:new THREE.Vector3(),lostT:0,senseT:0,seen:false,wdir:Math.random()*6.28,wT:0,stun:0,atk:-1,swingT:0,swingN:0,stars:null}));
@@ -1293,26 +1293,26 @@ const SPLAT_T=[splatTex(11),splatTex(29),splatTex(53)];
 const GUTM={flesh:new THREE.MeshPhysicalMaterial({map:FLESH,bumpMap:FLESH,bumpScale:2,roughness:.35,clearcoat:1,clearcoatRoughness:.15,color:0xd0a0a0,side:THREE.DoubleSide}),
   cap:new THREE.MeshPhysicalMaterial({map:CAPTEX,bumpMap:CAPTEX,bumpScale:3,roughness:.4,clearcoat:1,clearcoatRoughness:.1,side:THREE.DoubleSide}),
   gut:new THREE.MeshPhysicalMaterial({color:0xb86a6a,roughness:.3,clearcoat:1,clearcoatRoughness:.08,bumpMap:FLESH,bumpScale:1.2,sheen:.5,sheenColor:0xff8080}),
-  bone:new THREE.MeshStandardMaterial({color:0xe2d6bf,roughness:.55,bumpMap:FLESH,bumpScale:.4}),
+  bone:new THREE.MeshStandardMaterial({color:0xb8a988,roughness:.8,map:FLESH,bumpMap:FLESH,bumpScale:.8}),
   blood:SPLAT_T.map(t=>new THREE.MeshPhysicalMaterial({color:0x520006,alphaMap:t,transparent:true,roughness:.06,clearcoat:1,clearcoatRoughness:.03,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}))};
 function addInsides(g,upper,neck){
   const d=upper?-1:1;   // which way the cut faces
   if(neck){   // torn neck: small raw stump, a vertebra, the windpipe and ragged strands of meat
     const cap=new THREE.Mesh(new THREE.CircleGeometry(1,32),GUTM.cap);cap.scale.set(.07,.065,1);cap.rotation.x=d>0?-Math.PI/2:Math.PI/2;cap.position.set(0,d*-.002,.01);g.add(cap);
     const v=new THREE.Mesh(new THREE.CylinderGeometry(.014,.016,.03,8),GUTM.bone);v.position.set(0,d*.012,.035);g.add(v);
-    const guts=[];for(let k=0;k<4;k++){const pts=[];let p=new THREE.Vector3((Math.random()-.5)*.06,0,(Math.random()-.5)*.05);
+    const guts=[];for(let k=0;k<0;k++){const pts=[];let p=new THREE.Vector3((Math.random()-.5)*.06,0,(Math.random()-.5)*.05);
       for(let i=0;i<6;i++){pts.push(p.clone());p=p.clone().add(new THREE.Vector3((Math.random()-.5)*.04,d*(.012+Math.random()*.025),(Math.random()-.5)*.04))}
       const tube=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),20,k?.004+Math.random()*.004:.009,6,false),k?GUTM.flesh:GUTM.gut);g.add(tube);guts.push(tube)}
     return guts}
   const cap=new THREE.Mesh(new THREE.CircleGeometry(1,40),GUTM.cap);cap.scale.set(.15,.13,1);cap.rotation.x=d>0?-Math.PI/2:Math.PI/2;cap.position.set(0,d*-.002,.03);g.add(cap);
   // spine: a few vertebrae poking out of the cut
-  for(let i=0;i<3;i++){const v=new THREE.Mesh(new THREE.CylinderGeometry(.022,.024,.022,10),GUTM.bone);v.position.set(0,d*(.012+i*.03),.11);g.add(v);
+  for(let i=0;i<2;i++){const v=new THREE.Mesh(new THREE.CylinderGeometry(.018,.02,.02,10),GUTM.bone);v.position.set(0,d*(.002+i*.014),.09);g.add(v);
     const disc=new THREE.Mesh(new THREE.CylinderGeometry(.018,.018,.008,10),GUTM.flesh);disc.position.set(0,d*(.027+i*.03),.11);g.add(disc)}
   if(upper)for(const s of [-1,1])for(let i=0;i<2;i++){   // broken rib ends
-    const rib=new THREE.Mesh(new THREE.TorusGeometry(.1,.007,6,12,1.1),GUTM.bone);rib.rotation.set(Math.PI/2,0,s>0?-.3:Math.PI+.3);rib.position.set(0,-.02-i*.035,.02);g.add(rib)}
+    const rib=new THREE.Mesh(new THREE.TorusGeometry(.075,.006,6,12,1.1),GUTM.bone);rib.rotation.set(Math.PI/2,0,s>0?-.3:Math.PI+.3);rib.position.set(0,-.02-i*.035,.02);g.add(rib)}
   // guts: a couple of long wobbly tubes spilling out of the cut
   const guts=[];
-  for(let k=0;k<(upper?3:2);k++){const pts=[];let p=new THREE.Vector3((Math.random()-.5)*.1,0,(Math.random()-.5)*.08);
+  for(let k=0;k<0;k++){const pts=[];let p=new THREE.Vector3((Math.random()-.5)*.1,0,(Math.random()-.5)*.08);
     for(let i=0;i<9;i++){pts.push(p.clone());p=p.clone().add(new THREE.Vector3((Math.random()-.5)*.09,d*(.03+Math.random()*.05),(Math.random()-.5)*.09))}
     const tube=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),48,.016+Math.random()*.008,8,false),GUTM.gut);g.add(tube);guts.push(tube)}
   return guts;
@@ -1953,7 +1953,7 @@ function updateGrab(dt,inVR){
       deskKeys.f=deskKeys.l=deskKeys.t=0;
     }else{
       const g=h.gp.buttons?.[1]?.value??0,a=!!h.gp.buttons?.[4]?.pressed;
-      if(g>.6&&!h.gw&&!h.held&&crate.held!==h&&PHASE.now==='game'){const t=grabTargets(h);if(t)startHold(h,t.o,t.type)}
+      if(g>.6&&!h.gw&&!h.held&&!BUT.on&&crate.held!==h&&PHASE.now==='game'){const t=grabTargets(h);if(t)startHold(h,t.o,t.type)}
       if(h.held&&a&&!h.aw&&h.held.type==='piece')endHold(h,true);
       else if(h.held&&g<.35)endHold(h,false);
       h.gw=g>.6;h.aw=a;
@@ -2162,7 +2162,7 @@ renderer.setAnimationLoop((time,frame)=>{
   {const hq=inVR?Rq.clone().multiply(camera.quaternion):camera.quaternion;poseMonkey(head,hq,inVR);poseTestBody(head,hq,inVR,false);if(DEATH.active)deathStep(0,inVR);netUpdate(dt,inVR,head,hq);}
   updateMonsters(dt);
   camera.getWorldPosition(EYE_U.value);
-  updatePhase(dt,inVR);updateCrate(dt,inVR);updateGrab(dt,inVR);updateShop(dt,inVR);updateStore(dt);updateAtmos(dt);updateFlash(inVR);horrorStep(dt,inVR);
+  updatePhase(dt,inVR);updateCrate(dt,inVR);butcherStep(dt,inVR);updateGrab(dt,inVR);updateShop(dt,inVR);updateStore(dt);updateAtmos(dt);updateFlash(inVR);horrorStep(dt,inVR);
 
   // fruit
   const t=performance.now();
@@ -2285,7 +2285,7 @@ if(HZ.on){
 // gibs: little chunks of meat that fly out when a body is ripped, bounce and stay on the floor
 HZ.gib={n:120,next:0,im:null,p:[],v:[],r:[],life:[],rest:[]};
 function gibInit(){const G=HZ.gib;const geo=new THREE.IcosahedronGeometry(.03,0);const P=geo.attributes.position;for(let i=0;i<P.count;i++)P.setXYZ(i,P.getX(i)*(.7+Math.random()*.7),P.getY(i)*(.6+Math.random()*.5),P.getZ(i)*(.7+Math.random()*.7));geo.computeVertexNormals();
-  G.im=new THREE.InstancedMesh(geo,GUTM.gut,G.n);G.im.frustumCulled=false;const z=new THREE.Matrix4().makeScale(0,0,0);for(let i=0;i<G.n;i++){G.im.setMatrixAt(i,z);G.p.push(new THREE.Vector3());G.v.push(new THREE.Vector3());G.r.push(new THREE.Euler());G.life.push(0);G.rest.push(false)}scene.add(G.im)}
+  G.im=new THREE.InstancedMesh(geo,new THREE.MeshStandardMaterial({color:0x3a0408,roughness:.3,bumpMap:FLESH,bumpScale:1}),G.n);G.im.frustumCulled=false;const z=new THREE.Matrix4().makeScale(0,0,0);for(let i=0;i<G.n;i++){G.im.setMatrixAt(i,z);G.p.push(new THREE.Vector3());G.v.push(new THREE.Vector3());G.r.push(new THREE.Euler());G.life.push(0);G.rest.push(false)}scene.add(G.im)}
 function gibBurst(p,n){const G=HZ.gib;if(!G.im)gibInit();for(let k=0;k<n;k++){const i=G.next;G.next=(G.next+1)%G.n;G.p[i].copy(p);G.v[i].set((Math.random()-.5)*5,1+Math.random()*4,(Math.random()-.5)*5);G.r[i].set(Math.random()*6,Math.random()*6,0);G.life[i]=50;G.rest[i]=false}}
 const _gm=new THREE.Matrix4(),_gq=new THREE.Quaternion(),_gs=new THREE.Vector3();
 function gibStep(dt){const G=HZ.gib;if(!G.im)return;let any=false;
@@ -2424,7 +2424,244 @@ function horrorStep(dt,inVR){
   HZ.overlayDeath.visible=HZ.deathBlood>.01;HZ.overlayDeath.material.opacity=Math.min(.8,HZ.deathBlood*1.1);
 }
 
-window.__monki={SRC,view(x,z,yw,p=0){rig.position.set(x,0,z);vel.set(0,0,0);yaw=yw;pitch=p},flash(){toggleFlash()},HZ,renderer,scene,camera,MONS,PHASE,NET,startGrab,get head(){return head},rig};
+// ---------- play as the monster: X turns you into it, your monkey becomes a walking test dummy you can tear apart ----------
+// Any body can be cut by any plane, again and again: each piece is a frozen copy of the body, clipped by the planes it was cut with.
+const BUT={on:false,monR:null,npc:null,pieces:[],hand:[{},{}],xWas:false,maxPieces:18};
+// dirty bones inside the body (only seen where it's cut open)
+const BONE_TEX=(()=>{const N=256,cv=document.createElement('canvas');cv.width=cv.height=N;const c=cv.getContext('2d'),R=Math.random;
+  c.fillStyle='#cdbf9c';c.fillRect(0,0,N,N);
+  for(let i=0;i<220;i++){const x=R()*N,y=R()*N,r=2+R()*16,g=c.createRadialGradient(x,y,0,x,y,r);const k=R();
+    g.addColorStop(0,k<.4?'rgba(90,60,30,.45)':k<.7?'rgba(110,10,15,.5)':'rgba(60,50,40,.35)');g.addColorStop(1,'rgba(0,0,0,0)');c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2)}
+  for(let i=0;i<40;i++){c.strokeStyle=`rgba(70,40,20,${.2+R()*.3})`;c.lineWidth=.5+R();c.beginPath();let x=R()*N,y=R()*N;c.moveTo(x,y);for(let k=0;k<5;k++){x+=(R()-.5)*30;y+=(R()-.5)*30;c.lineTo(x,y)}c.stroke()}
+  const t=new THREE.CanvasTexture(cv);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;return t})();
+const BONE_M=new THREE.MeshStandardMaterial({map:BONE_TEX,bumpMap:BONE_TEX,bumpScale:1.5,roughness:.75,color:0xd8ccb0});
+const BONE_LIST=[['root','spine',.016],['spine','neck',.015],['neck','head',.012],['shoulder_L','upperarm_L',.009],['upperarm_L','lowerarm_L',.009],['lowerarm_L','hand_L',.008],
+  ['shoulder_R','upperarm_R',.009],['upperarm_R','lowerarm_R',.009],['lowerarm_R','hand_R',.008]];
+function addSkeleton(R){
+  const B=R.bones;R.root.updateMatrixWorld(true);const a=new THREE.Vector3(),b=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
+  for(const [p,q,r] of BONE_LIST){if(!B[p]||!B[q])continue;wp(B[p],a);wp(B[q],b);const L=a.distanceTo(b);if(L<.01)continue;
+    const geo=mergeGeometries([new THREE.CylinderGeometry(r*.8,r*.8,L*.8,8),new THREE.SphereGeometry(r*1.25,8,6).translate(0,L*.4,0),new THREE.SphereGeometry(r*1.25,8,6).translate(0,-L*.4,0)]);
+    const m=new THREE.Mesh(geo,BONE_M);m.userData.bone=1;m.userData.g=boneGroup(q);m.frustumCulled=false;
+    const mid=a.clone().add(b).multiplyScalar(.5),q4=new THREE.Quaternion().setFromUnitVectors(up,b.clone().sub(a).normalize());
+    B[p].add(m);B[p].updateMatrixWorld(true);m.position.copy(B[p].worldToLocal(mid.clone()));m.quaternion.copy(B[p].getWorldQuaternion(new THREE.Quaternion()).invert().multiply(q4))}
+  // skull and a small rib cage, kept well inside the body
+  if(B.head){wp(B.head,a);const sk=new THREE.Mesh(new THREE.SphereGeometry(.05,12,10),BONE_M);sk.userData.bone=1;sk.userData.g='h';B.head.add(sk);B.head.updateMatrixWorld(true);sk.position.copy(B.head.worldToLocal(a.clone().add(new THREE.Vector3(0,.045,-.005))))}
+  if(B.spine&&B.neck){wp(B.spine,a);wp(B.neck,b);for(let i=0;i<4;i++){const y=a.y+(b.y-a.y)*(.25+i*.17);
+    const rib=new THREE.Mesh(new THREE.TorusGeometry(.055-i*.004,.005,5,16,Math.PI*1.5),BONE_M);rib.userData.bone=1;rib.userData.g='t';rib.rotation.set(Math.PI/2,0,Math.PI*.25);
+    B.spine.add(rib);B.spine.updateMatrixWorld(true);rib.position.copy(B.spine.worldToLocal(new THREE.Vector3(a.x,y,a.z-.01)))}}
+}
+// which part of the body a bone belongs to: left arm, right arm, head, or torso
+const boneGroup=n=>{n=n.replace(/_\d+$/,'');if(/^(upperarm|lowerarm|hand|index\d|pinkie\d|thumb\d)_L$/.test(n))return 'aL';if(/^(upperarm|lowerarm|hand|index\d|pinkie\d|thumb\d)_R$/.test(n))return 'aR';if(/^(head|eye_)/.test(n))return 'h';return 't'};
+// per-vertex: how much each vertex belongs to the left arm, right arm and head (from the skin weights), so limbs tear off at their joints
+function limbAttr(mesh){const g=mesh.geometry;if(g.attributes.aLimb||!mesh.skeleton||!g.attributes.skinIndex)return;
+  const grp=mesh.skeleton.bones.map(b=>boneGroup(b.name)),SI=g.attributes.skinIndex,SW=g.attributes.skinWeight,a=new Float32Array(SI.count*3);
+  for(let i=0;i<SI.count;i++)for(let k=0;k<4;k++){const G=grp[SI.getComponent(i,k)],w=SW.getComponent(i,k);if(G==='aL')a[i*3]+=w;else if(G==='aR')a[i*3+1]+=w;else if(G==='h')a[i*3+2]+=w}
+  g.setAttribute('aLimb',new THREE.BufferAttribute(a,3))}
+const GV={aL:new THREE.Vector3(1,0,0),aR:new THREE.Vector3(0,1,0),h:new THREE.Vector3(0,0,1)};
+// where the body is, for hit tests: [bone, radius]; arms count separately so you can tear one off
+const SAMPLE=[['root',.1,'t'],['spine',.1,'t'],['neck',.07,'n'],['head',.085,'h'],['eye_L',.05,'h'],['shoulder_L',.05,'t'],['upperarm_L',.04,'aL'],['lowerarm_L',.035,'aL'],['hand_L',.04,'aL'],
+  ['shoulder_R',.05,'t'],['upperarm_R',.04,'aR'],['lowerarm_R',.035,'aR'],['hand_R',.04,'aR']];
+// the flesh look for every piece: blood-soaked outside, raw red meat on the cut faces (seen from inside)
+function pieceMaterial(base,planes,mesh,P){
+  const m=base.clone();m.side=THREE.DoubleSide;m.clippingPlanes=planes;m.clipShadows=false;
+  if(base===BONE_M||base.userData?.bone){m.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <dithering_fragment>','#include <dithering_fragment>\nif(!gl_FrontFacing)gl_FragColor=vec4(.32,.05,.04,1.);')};m.customProgramCacheKey=()=>'bonecut';return m}
+  if(m.color&&m.name!=='mouth')m.color.multiply(new THREE.Color(.6,.42,.36));
+  const masked=!!mesh?.geometry?.attributes?.aLimb;
+  m.onBeforeCompile=sh=>{if(masked){sh.uniforms.uKeep=P.uKeep;sh.uniforms.uDrop=P.uDrop;sh.vertexShader='attribute vec3 aLimb;\nvarying vec3 vLimb;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvLimb=aLimb;');
+      sh.fragmentShader='varying vec3 vLimb;\nuniform vec3 uKeep;\nuniform vec3 uDrop;\n'+sh.fragmentShader.replace('void main() {','void main() {\nif(dot(uKeep,uKeep)>.5&&dot(vLimb,uKeep)<.5)discard;\nif(dot(vLimb,uDrop)>=.5)discard;')}
+    sh.fragmentShader='float hzH(vec2 i){return fract(sin(dot(i,vec2(12.9898,78.233)))*43758.5453);}\nfloat hzN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hzH(i),hzH(i+vec2(1,0)),f.x),mix(hzH(i+vec2(0,1)),hzH(i+vec2(1,1)),f.x),f.y);}\n'+sh.fragmentShader
+    .replace('#include <color_fragment>','#include <color_fragment>\n#ifdef USE_MAP\n{float b=hzN(vMapUv*7.)*.6+hzN(vMapUv*23.)*.4;diffuseColor.rgb=mix(diffuseColor.rgb*.7,vec3(.2,.0,.01)*(.6+.8*hzN(vMapUv*60.)),smoothstep(.36,.56,b)*.95);}\n#endif')
+    .replace('#include <dithering_fragment>','#include <dithering_fragment>\nif(!gl_FrontFacing){float n=hzN(vViewPosition.xy*90.)*.6+hzN(vViewPosition.xy*25.)*.4;gl_FragColor=vec4(mix(vec3(.28,.01,.03),vec3(.66,.12,.13),n),1.);}')};
+  m.customProgramCacheKey=()=>masked?'piececutm':'piececut';return m}
+// make a piece from any object (a whole rig or another piece's inner group), cut by planes given in that object's local frame
+const _pm=new THREE.Matrix4(),_pv=new THREE.Vector3(),_ps=new THREE.Vector3();
+function makePiece(src,localPlanes,samples,bases,keep=null,drop=[]){
+  const inner=skClone(src);inner.visible=true;
+  src.updateMatrixWorld(true);inner.matrixAutoUpdate=true;
+  const P={keep,drop,uKeep:{value:keep?GV[keep].clone():new THREE.Vector3()},uDrop:{value:drop.reduce((v,g)=>v.add(GV[g]),new THREE.Vector3())},inner,holder:new THREE.Group(),lp:localPlanes,wp:localPlanes.map(()=>new THREE.Plane()),samples,bases,vel:new THREE.Vector3(),av:new THREE.Vector3(),held:null,cuts:[],cool:0,life:120};
+  let k=0;inner.traverse(o=>{if(o.isMesh){o.material=pieceMaterial(bases[k++]||o.material,P.wp,o,P);o.frustumCulled=false;
+    if(!o.geometry.attributes.aLimb){let g=o.userData.g;if(!g){let q=o.parent;while(q&&!q.isBone)q=q.parent;g=q?boneGroup(q.name):'t'}if(g==='n')g='t';o.visible=okG(P,g)}}});
+  // pivot the holder at the middle of what's left, so it tumbles naturally
+  const c=new THREE.Vector3(),w=new THREE.Vector3();let n=0;
+  for(const s of samples){if(insideS(P,s)){c.add(w.copy(s.p).applyMatrix4(src.matrixWorld));n++}}
+  if(!n)return null;c.divideScalar(n);
+  P.holder.position.copy(c);P.holder.updateMatrixWorld(true);
+  _pm.copy(P.holder.matrixWorld).invert().multiply(src.matrixWorld);_pm.decompose(inner.position,inner.quaternion,inner.scale);
+  P.holder.add(inner);scene.add(P.holder);STORE_OBJS.push(P.holder);P.holder.updateMatrixWorld(true);syncPlanes(P);
+  BUT.pieces.push(P);
+  while(BUT.pieces.length>BUT.maxPieces){const o=BUT.pieces.find(q=>!q.held);if(!o)break;dropPiece(o)}
+  return P}
+function dropPiece(P){scene.remove(P.holder);const i=BUT.pieces.indexOf(P);if(i>=0)BUT.pieces.splice(i,1);for(const H of BUT.hand)if(H.piece===P)H.piece=null}
+function syncPlanes(P){P.inner.updateMatrixWorld(true);for(let i=0;i<P.lp.length;i++)P.wp[i].copy(P.lp[i]).applyMatrix4(P.inner.matrixWorld)}
+const okG=(P,g)=>{if(g==='n')g='t';return (!P.keep||P.keep===g)&&!P.drop.includes(g)};
+const insideS=(P,s)=>okG(P,s.g)&&P.lp.every(pl=>pl.distanceToPoint(s.p)>-.005);
+function inside(P,lpnt){if(!P.lp.every(pl=>pl.distanceToPoint(lpnt)>-.005))return false;let best=null,bd=1e9;for(const s of P.samples){const d=s.p.distanceTo(lpnt);if(d<bd){bd=d;best=s}}return !best||okG(P,best.g)}
+// freeze a walking body into one piece
+function bodySamples(R){R.root.updateMatrixWorld(true);const inv=R.root.matrixWorld.clone().invert(),out=[];
+  for(const [n,r,g] of SAMPLE){const b=R.bones[n];if(!b)continue;out.push({p:wp(b,new THREE.Vector3()).applyMatrix4(inv),r,g})}
+  // fill in between joints so thin parts still get hit
+  const add=(a,b,r,g)=>{const A=out.find(s=>s.n===a),B=out.find(s=>s.n===b)};
+  for(const [a,b,r,g] of [['upperarm_L','lowerarm_L',.035,'aL'],['lowerarm_L','hand_L',.03,'aL'],['upperarm_R','lowerarm_R',.035,'aR'],['lowerarm_R','hand_R',.03,'aR'],['spine','neck',.09,'t'],['root','spine',.1,'t']]){
+    const A=R.bones[a],B=R.bones[b];if(!A||!B)continue;const pa=wp(A,new THREE.Vector3()).applyMatrix4(inv),pb=wp(B,new THREE.Vector3()).applyMatrix4(inv);
+    for(const t of [.33,.66])out.push({p:pa.clone().lerp(pb,t),r,g})}
+  return out}
+function freezeNpc(){const N=BUT.npc;if(!N||N.frozen)return N?.piece||null;
+  const bases=[];N.R.root.traverse(o=>{if(o.isMesh){bases.push(o.material);limbAttr(o)}});
+  const P=makePiece(N.R.root,[],bodySamples(N.R),bases);N.frozen=true;N.piece=P;scene.remove(N.R.root);N.R.root.visible=false;return P}
+// cut piece P with a world plane; returns [positive side, negative side]
+function cutPiece(P,plane,pt,limb=null){
+  if(!P||P.cool>0)return null;
+  P.inner.updateMatrixWorld(true);const inv=P.inner.matrixWorld.clone().invert();
+  let a,b,lpl;
+  if(limb){   // tear a limb off at its joint
+    if(P.keep||P.drop.includes(limb))return null;
+    a=makePiece(P.inner,P.lp.map(p=>p.clone()),P.samples,P.bases,limb,[]);b=makePiece(P.inner,P.lp.map(p=>p.clone()),P.samples,P.bases,null,[...P.drop,limb]);
+    lpl=plane.clone().applyMatrix4(inv)}
+  else{lpl=plane.clone().applyMatrix4(inv);
+    a=makePiece(P.inner,[...P.lp.map(p=>p.clone()),lpl.clone()],P.samples,P.bases,P.keep,[...P.drop]);b=makePiece(P.inner,[...P.lp.map(p=>p.clone()),lpl.clone().negate()],P.samples,P.bases,P.keep,[...P.drop])}
+  if(!a||!b){if(a)dropPiece(a);if(b)dropPiece(b);return null}   // the plane missed everything that's left
+  for(const Q of [a,b]){Q.vel.copy(P.vel);Q.av.copy(P.av);Q.cool=.25;Q.cuts=P.cuts.map(c=>({...c}));}
+  const lp2=pt.clone().applyMatrix4(inv);
+  a.cuts.push({p:lp2.clone(),n:lpl.normal.clone().negate(),t:0});b.cuts.push({p:lp2.clone(),n:lpl.normal.clone(),t:0});
+  // things fly apart a little, and blood goes everywhere
+  a.vel.addScaledVector(plane.normal,.8);b.vel.addScaledVector(plane.normal,-.8);a.av.set(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(3);b.av.set(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(3);
+  goreBurst(pt,180);hzWallSpray(pt,30);splat(pt.x,0,pt.z,.3);bloodPool(pt.x,pt.z,1.2);
+  const A=HZ.audio;if(A&&A.mons?.[0]){A.mons[0].holder.position.copy(pt);playOnce(A.mons[0].rip)}
+  for(const H of BUT.hand){if(H.piece!==P)continue;const lp=H.lpt;H.piece=lp&&inside(a,lp)?a:lp&&inside(b,lp)?b:null;if(H.piece)H.piece.held=H}
+  dropPiece(P);return [a,b]}
+// which piece is near a world point
+function pieceAt(wpt,extra=.06){let best=null,bd=1e9;
+  for(const P of BUT.pieces){P.inner.updateMatrixWorld(true);const inv=_pm.copy(P.inner.matrixWorld).invert();_pv.copy(wpt).applyMatrix4(inv);
+    for(const s of P.samples){if(!insideS(P,s))continue;const d=_pv.distanceTo(s.p)-s.r;if(d<extra&&d<bd){bd=d;best={P,s,lp:_pv.clone()}}}}
+  return best}
+// ---- the walking test dummy (your monkey, left behind when you turn into the monster)
+function spawnNpc(at,yaw){
+  if(BUT.npc&&!BUT.npc.frozen){scene.remove(BUT.npc.R.root)}
+  const R=makeRig(skClone(SRC.main.proto),'main',false);for(const id in R.worn)R.worn[id].visible=(Object.values(wear||{}).includes(id));
+  addSkeleton(R);scene.add(R.root);STORE_OBJS.push(R.root);
+  BUT.npc={R,pos:at.clone().setY(0),yaw,goal:null,bob:0,t:0,frozen:false,arm:[0,1].map(j=>({has:false,trk:false,hp:new THREE.Vector3(),T:new THREE.Vector3(),cq:new THREE.Quaternion(),pole:null,poleV:new THREE.Vector3(),curls:[.6,.6,.6],plant:new THREE.Vector3(),from:new THREE.Vector3(),step:1}))};
+  return BUT.npc}
+const _nq=new THREE.Quaternion(),_ne=new THREE.Euler(0,0,0,'YXZ'),_nh=new THREE.Vector3(),_nf=new THREE.Vector3(),_nr=new THREE.Vector3(),_nt=new THREE.Vector3();
+function npcStep(dt){
+  const N=BUT.npc;if(!N||N.frozen)return;N.t+=dt;
+  if(!N.goal)N.goal=randomFreeSpot(new THREE.Vector3());
+  if(Math.hypot(N.goal.x-N.pos.x,N.goal.z-N.pos.z)<.8)randomFreeSpot(N.goal);
+  const M={pos:N.pos,nd:N.nd,ng:N.ng,nT:N.nT,ngk:N.ngk};const w=navNext(M,N.goal,dt);N.nd=M.nd;N.nT=M.nT;N.ngk=M.ngk;
+  _nt.set(w.x-N.pos.x,0,w.z-N.pos.z);const L=_nt.length();const prev=N.pos.clone();
+  if(L>.05){const want=Math.atan2(-_nt.x,-_nt.z);let d=want-N.yaw;d=Math.atan2(Math.sin(d),Math.cos(d));N.yaw+=d*Math.min(1,dt*2.5);
+    N.pos.x+=-Math.sin(N.yaw)*.55*dt;N.pos.z+=-Math.cos(N.yaw)*.55*dt}
+  const moved=N.pos.distanceTo(prev);N.bob+=moved*7;
+  const R=N.R;_nf.set(-Math.sin(N.yaw),0,-Math.cos(N.yaw));_nr.set(Math.cos(N.yaw),0,-Math.sin(N.yaw));
+  _nh.set(N.pos.x,R.eye.y-.05+Math.abs(Math.sin(N.bob))*.025,N.pos.z).addScaledVector(_nf,.04);
+  _ne.set(-.15+Math.sin(N.t*.7)*.08,N.yaw+Math.sin(N.t*.5)*.35,Math.sin(N.bob)*.05,'YXZ');_nq.setFromEuler(_ne);
+  N.arm.forEach((A,j)=>{const side=j?1:-1;const home=_nt.copy(N.pos).addScaledVector(_nf,.14).addScaledVector(_nr,side*.15);home.y=.02;
+    if(A.plant.distanceTo(home)>1){A.plant.copy(home);A.from.copy(home);A.step=1}
+    if(A.step<1){A.step=Math.min(1,A.step+dt*3);A.T.lerpVectors(A.from,A.plant,A.step);A.T.y=Math.max(A.T.y,Math.sin(A.step*Math.PI)*.1)}
+    else{A.T.copy(A.plant);if(A.plant.distanceTo(home)>.12&&N.arm[1-j].step>=1){A.from.copy(A.plant);A.plant.copy(home).addScaledVector(_nf,.1);A.step=0}}
+    A.cq.setFromEuler(new THREE.Euler(-1.1,N.yaw,0,'YXZ'))});
+  poseSkin(R,_nh,_nq,N.yaw,N.arm,true);faceRig(R,0);
+}
+// ---- your monster body
+function makeMonsterMe(){
+  const sc=skClone(SRC.main.proto);sc.scale.setScalar(1.45);const R=makeRig(sc,'main',false);for(const id in R.worn)R.worn[id].visible=false;
+  R.scene.traverse(o=>{if(o.isMesh&&o.material&&o.name!=='mouth'){o.material=o.material.clone();hideNearEyes(o.material);const hb=o.material.onBeforeCompile;
+    o.material.onBeforeCompile=sh=>{hb(sh);sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n{float l=dot(diffuseColor.rgb,vec3(.3,.59,.11));diffuseColor.rgb=mix(vec3(l),diffuseColor.rgb,.3)*vec3(.34,.3,.26);}')};
+    o.material.customProgramCacheKey=()=>'monme';o.material.roughness=.85}});
+  for(const s of ['L','R']){const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:HZ.glowTex||null,color:0xff2a10,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}));sp.scale.set(.05,.05,1);R.bones['eye_'+s].add(sp)}
+  R.root.visible=false;scene.add(R.root);return R}
+// skewers that come out of the monster's knuckles (trigger)
+function makeBlades(){const g=new THREE.Group(),m=new THREE.MeshStandardMaterial({color:0x2b2622,metalness:.85,roughness:.35,emissive:0x1a0000});
+  for(const z of [-.03,0,.03]){const c=new THREE.Mesh(new THREE.ConeGeometry(.007,.5,6).translate(0,.25,0),m);c.rotation.x=Math.PI;c.position.set(0,-.06,z);g.add(c)}
+  g.scale.set(1,0,1);g.visible=false;return g}
+function toggleMonster(){
+  if(!SRC.main?.proto||PHASE.now!=='game')return;
+  BUT.on=!BUT.on;
+  if(BUT.on){if(!BUT.monR)BUT.monR=makeMonsterMe();const R=curRig();if(R)R.root.visible=false;BUT.monR.root.visible=true;
+    const f=_nf.set(-Math.sin(bodyYaw),0,-Math.cos(bodyYaw));spawnNpc(head.clone().addScaledVector(f,1.2),bodyYaw+Math.PI);status('You are the monster. Grab with grip, pull apart with two hands, trigger for skewers. X to go back.')}
+  else{BUT.monR.root.visible=false;applyBodyChoice();status('')}
+  hzAudioStart();
+}
+addEventListener('keydown',e=>{if(e.code==='KeyX'&&desktop&&!e.repeat)toggleMonster()});
+// ---- every frame
+const _bh=new THREE.Vector3(),_bd=new THREE.Vector3(),_bt=new THREE.Vector3(),_bn=new THREE.Vector3(),_bm=new THREE.Matrix4(),_bq=new THREE.Quaternion(),_bpl=new THREE.Plane();
+function butcherStep(dt,inVR){
+  if(!STATIC_B&&colliders.length){STATIC_B=colliders.filter(c=>c.t==='b'&&c.max.y>.05&&c.min.y<3)}
+  if(!GORE.pts&&HZ.on)initGore();
+  // X on the left controller turns you into the monster and back (not while holding something)
+  const left=hands.find(h=>h.side==='left'&&h.gp);const xb=!!left?.gp?.buttons?.[4]?.pressed;
+  if(xb&&!BUT.xWas&&!left.held)toggleMonster();BUT.xWas=xb;
+  npcStep(dt);
+  // monster hands: grip grabs, two hands pull apart, trigger shoots skewers
+  hands.forEach((h,i)=>{const H=BUT.hand[i];H.h=h;
+    if(!H.blades&&h.mesh){H.blades=makeBlades();h.mesh.add(H.blades)}
+    const on=BUT.on&&inVR&&h.gp;const g=on?h.gp.buttons?.[1]?.value??0:0,tr=on?h.gp.buttons?.[0]?.value??0:0;
+    h.mHeld=!!H.piece;
+    if(H.blades){const want=tr>.5?1:0;H.ext=(H.ext||0)+(want-(H.ext||0))*Math.min(1,dt*14);H.blades.scale.y=Math.max(.001,H.ext);H.blades.visible=H.ext>.02;
+      if(on){tuneQ(i?1:-1,H.blades.quaternion);H.blades.position.copy(tuneOff(_bt)).multiplyScalar(1)}}
+    if(!on){if(H.piece){H.piece.held=null;H.piece=null}return}
+    h.mesh.updateMatrixWorld(true);const hp=_bh.copy(h.mesh.position);
+    H.v=H.v||new THREE.Vector3();if(H.last)H.v.subVectors(hp,H.last).divideScalar(dt);H.last=(H.last||new THREE.Vector3()).copy(hp);
+    // grab
+    if(g>.6&&!H.gw&&!H.piece){
+      if(BUT.npc&&!BUT.npc.frozen&&BUT.npc.R.root.position.distanceTo(hp)<1.2){const P=freezeNpc()}
+      const hit=pieceAt(hp,.1);if(hit){H.piece=hit.P;hit.P.held=H;H.lpt=hit.lp;
+        const other=BUT.hand[1-i];if(other.piece===hit.P){H.pin=true;H.d0=null}else{H.pin=false;
+          _bm.copy(h.mesh.matrixWorld).invert().multiply(hit.P.holder.matrixWorld);H.off=_bm.clone()}
+        goreBurst(hp,20);h.gp.hapticActuators?.[0]?.pulse?.(.8,60)}}
+    if(H.piece&&g<.35&&!H.impaled){const P=H.piece;const other=BUT.hand[1-i];
+      if(!H.pin&&other.piece===P){other.pin=false;other.off=_bm.copy(other.h.mesh.matrixWorld).invert().multiply(P.holder.matrixWorld).clone()}
+      else if(!H.pin){P.held=null;P.vel.copy(H.v).multiplyScalar(1.1);P.av.set(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(6)}
+      H.piece=null;H.pin=false}
+    H.gw=g>.6;
+    // skewers: slow touch impales (it stays stuck on), a fast swipe slices straight through
+    if(H.ext>.8){const dir=_bd.set(0,-1,0).applyQuaternion(tuneQ(i?1:-1,_bq)).applyQuaternion(h.mesh.quaternion).normalize();
+      const tip=_bt.copy(hp).addScaledVector(dir,.55);H.tipV=H.tipV||new THREE.Vector3();if(H.lastTip)H.tipV.subVectors(tip,H.lastTip).divideScalar(dt);H.lastTip=(H.lastTip||new THREE.Vector3()).copy(tip);
+      if(BUT.npc&&!BUT.npc.frozen&&BUT.npc.R.root.position.distanceTo(tip)<.9)freezeNpc();
+      for(let s=0;s<=4;s++){const p=_bn.copy(hp).addScaledVector(dir,.12+s*.1);const hit=pieceAt(p,0);if(!hit)continue;
+        const sp=H.tipV.length();
+        if(sp>2.2&&hit.P.cool<=0&&hit.P!==H.piece){const n=new THREE.Vector3().crossVectors(dir,H.tipV).normalize();
+          if(n.lengthSq()>.5){_bpl.setFromNormalAndCoplanarPoint(n,p);cutPiece(hit.P,_bpl,p.clone());h.gp.hapticActuators?.[0]?.pulse?.(1,90)}}
+        else if(!H.piece&&sp<1.6){H.piece=hit.P;hit.P.held=H;H.pin=false;H.lpt=hit.lp;H.impaled=true;
+          _bm.copy(h.mesh.matrixWorld).invert().multiply(hit.P.holder.matrixWorld);H.off=_bm.clone();goreBurst(p,60);h.gp.hapticActuators?.[0]?.pulse?.(.9,120)}
+        break}}
+    else if(H.impaled&&H.piece){const P=H.piece;P.held=null;P.vel.copy(H.v);H.piece=null;H.impaled=false}
+  });
+  // held pieces follow the hand; two hands on one piece pull it apart
+  for(let i=0;i<2;i++){const H=BUT.hand[i];if(!H.piece||H.pin)continue;const P=H.piece;
+    _bm.multiplyMatrices(H.h.mesh.matrixWorld,H.off);_bm.decompose(P.holder.position,P.holder.quaternion,_ps);P.holder.updateMatrixWorld(true);P.vel.set(0,0,0);
+    if(H.impaled&&Math.random()<dt*20){P.holder.getWorldPosition(_bt);goreBurst(_bt,1)}
+    const O=BUT.hand[1-i];
+    if(O.piece===P&&O.pin){P.inner.updateMatrixWorld(true);const gp=_bt.copy(O.lpt).applyMatrix4(P.inner.matrixWorld);const d=gp.distanceTo(O.h.mesh.position);
+      if(O.d0==null)O.d0=d;
+      if(d-O.d0>.14){   // pulled hard enough: tear it where it's weakest between the two hands
+        const a=H.lpt.clone().applyMatrix4(P.inner.matrixWorld),b=gp.clone();const pl=tearPlane(P,H.lpt,O.lpt,a,b);
+        if(pl){const r=cutPiece(P,pl.plane,pl.pt,pl.limb||null);if(r){for(const X of [H,O]){X.pin=false;if(X.piece){_bm.copy(X.h.mesh.matrixWorld).invert().multiply(X.piece.holder.matrixWorld);X.off=_bm.clone()}}
+          for(const X of [H,O])X.h.gp?.hapticActuators?.[0]?.pulse?.(1,200)}}}}}
+  // loose pieces fall, bounce, roll; open cuts keep pumping blood
+  for(const P of [...BUT.pieces]){P.cool-=dt;
+    if(!P.held){P.vel.y-=9.8*dt;P.holder.position.addScaledVector(P.vel,dt);
+      if(P.av.lengthSq()>1e-6){_bq.setFromAxisAngle(_bd.copy(P.av).normalize(),P.av.length()*dt);P.holder.quaternion.premultiply(_bq)}
+      P.holder.updateMatrixWorld(true);let low=1e9;for(const s of P.samples){if(!insideS(P,s))continue;const y=_bt.copy(s.p).applyMatrix4(P.inner.matrixWorld).y-s.r*.6;if(y<low)low=y}
+      if(low<0){P.holder.position.y-=low;if(P.vel.y<-1.5){P.holder.getWorldPosition(_bt);splat(_bt.x,0,_bt.z,.15);goreBurst(_bt,10)}P.vel.y=Math.abs(P.vel.y)*.2;P.vel.x*=.6;P.vel.z*=.6;P.av.multiplyScalar(.7)}
+      P.holder.position.x=Math.max(-23.5,Math.min(23.5,P.holder.position.x));P.holder.position.z=Math.max(-33.5,Math.min(11.5,P.holder.position.z))}
+    syncPlanes(P);
+    for(const c of P.cuts){c.t+=dt;if(c.t>12)continue;c.pump=(c.pump||0)-dt;if(c.pump>0)continue;c.pump=.33;
+      const p=_bt.copy(c.p).applyMatrix4(P.inner.matrixWorld),n=_bd.copy(c.n).transformDirection(P.inner.matrixWorld);goreSpray(p,n,Math.round(Math.max(3,18-c.t*1.4)),2.2*Math.max(.3,1-c.t/12))}}
+}
+// pick the tear: an arm or the head comes off at its joint, otherwise it splits between the two hands
+function tearPlane(P,la,lb,a,b){
+  const near=lp=>{let best=null,bd=1e9;for(const s of P.samples){if(!insideS(P,s))continue;const d=lp.distanceTo(s.p);if(d<bd){bd=d;best=s}}return best};
+  const sa=near(la),sb=near(lb);const ga=sa?(sa.g==='n'?'t':sa.g):'t',gb=sb?(sb.g==='n'?'t':sb.g):'t';
+  const n=b.clone().sub(a).normalize(),pt=a.clone().add(b).multiplyScalar(.5),plane=new THREE.Plane().setFromNormalAndCoplanarPoint(n,pt);
+  if(ga!==gb&&!P.keep){const limb=ga!=='t'?ga:gb;if(!P.drop.includes(limb)){
+    // blood comes out of the joint
+    const js=P.samples.filter(s=>s.g===limb&&insideS(P,s));let jp=pt;if(js.length){let best=js[0],bd=1e9;for(const s of js){const t=P.samples.filter(q=>q.g==='t'||q.g==='n');for(const q of t){const d=q.p.distanceTo(s.p);if(d<bd){bd=d;best=s}}}jp=best.p.clone().applyMatrix4(P.inner.matrixWorld)}
+    const c=new THREE.Vector3();for(const s of js)c.add(s.p);c.divideScalar(Math.max(1,js.length)).applyMatrix4(P.inner.matrixWorld);
+    return {plane:new THREE.Plane().setFromNormalAndCoplanarPoint(c.sub(jp).normalize(),jp),pt:jp,limb}}}
+  return {plane,pt}}
+window.__but={hands,butcherStep,THREE,BUT,toggleMonster,spawnNpc,freezeNpc,cutPiece,pieceAt,tearPlane};
+
+window.__monki={SRC,BUT,view(x,z,yw,p=0){rig.position.set(x,0,z);vel.set(0,0,0);yaw=yw;pitch=p},flash(){toggleFlash()},HZ,renderer,scene,camera,MONS,PHASE,NET,startGrab,get head(){return head},rig};
 }
 </script>
 </body>
