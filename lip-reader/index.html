@@ -156,7 +156,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const SIDE = 96, FPS = 25;
 const WORK = 512;                 // size of the picture handed to the face tracker
 const MAX_DIGITAL = 10;           // zoom beyond what the lens can do
-const PAUSE = 0.75;               // seconds of still lips that end a sentence
+const PAUSE = 1.1;                // seconds of still lips that end a sentence
 const LONGEST = 8;                // seconds before a long sentence gets split
 const LIPS_GOOD = 45, LIPS_MIN = 24;   // lip width in real camera pixels
 // Where the eyes, nose base and mouth sit in the pictures the model learned from.
@@ -180,7 +180,7 @@ async function applyHardware() {
     while (track && (want = clamp(cam.zoom, 1, cam.hwMax)) !== cam.hw) {
       await track.applyConstraints({advanced: [{zoom: want * cam.hwBase}]});
       cam.hw = want;
-      aim++; lock = null; shapes.length = 0; sweepAt = 0;    // the picture jumped, so find the face again
+      aim++; lock = null; shapes.length = 0; xf = null; sweepAt = 0;    // the picture jumped, so find the face again
     }
   } catch { cam.hwMax = cam.hw = 1; }
   hwBusy = false;
@@ -220,6 +220,8 @@ mesh.onResults(r => { found = r.multiFaceLandmarks && r.multiFaceLandmarks[0] ||
 
 let lock = null;            // {x, y, size} square of the camera picture around the face
 let face = null;            // latest landmarks, in camera pixels
+let xf = null, lipNow = null, fresh = false;   // how to cut the mouth out of a camera picture, and the latest lip shape
+let grabFps = 0, lastGrab = 0;
 let misses = 0, sweepAt = 0, pick = null, trackerDead = false;
 let aim = 0;                // goes up whenever we should forget what the tracker is working on
 const shapes = [];          // recent head shapes, averaged to steady the crop
@@ -262,6 +264,7 @@ async function analyse(t) {
 }
 function miss(tiles, t) {
   face = null;
+  xf = null;
   if (lock && ++misses > 5) { lock = null; shapes.length = 0; sweepAt = 0; }
   if (pick && sweepAt >= pick.length) { pick = null; sweepAt = 0; }
   if (!lock) lipsLost(t);
@@ -281,14 +284,16 @@ function hit(lm, box, t) {
     cam.cx += (face[13].x - cam.cx) * ease; cam.cy += (face[13].y - cam.cy) * ease;
   }
 
-  // Straighten the head and cut out the mouth the same way the model's training pictures were cut.
-  const pts = [mean(p, EYE_R), mean(p, EYE_L), mean(p, NOSE), mean(p, [...OUTER, ...INNER])];
+  // Work out how to straighten the head and cut out the mouth the way the model's training pictures
+  // were cut. The cutting itself happens on every camera picture in grab(), even while this tracker
+  // is still busy, because lip reading needs every frame of movement.
+  const pts = [mean(face, EYE_R), mean(face, EYE_L), mean(face, NOSE), mean(face, [...OUTER, ...INNER])];
   const c = mean(pts, [0, 1, 2, 3]);
-  shapes.push(pts.map(q => ({x: (q.x - c.x) * k, y: (q.y - c.y) * k})));
-  if (shapes.length > 7) shapes.shift();
+  shapes.push(pts.map(q => ({x: q.x - c.x, y: q.y - c.y})));
+  if (shapes.length > 5) shapes.shift();
   const src = pts.map((_, i) => {
     const m = mean(shapes.map(h => h[i]), shapes.map((_, j) => j));
-    return {x: m.x / k + c.x, y: m.y / k + c.y};
+    return {x: m.x + c.x, y: m.y + c.y};
   });
   const sc = mean(src, [0, 1, 2, 3]), rx = REF.reduce((a, r) => a + r[0], 0) / 4, ry = REF.reduce((a, r) => a + r[1], 0) / 4;
   let a = 0, b = 0, n = 0;
@@ -296,18 +301,28 @@ function hit(lm, box, t) {
     const x = q.x - sc.x, y = q.y - sc.y, u = REF[i][0] - rx, v = REF[i][1] - ry;
     a += x * u + y * v; b += x * v - y * u; n += x * x + y * y;
   });
-  a /= n; b /= n;
-  const m = src[3];
-  cctx.setTransform(1, 0, 0, 1, 0, 0); cctx.fillStyle = '#000'; cctx.fillRect(0, 0, SIDE, SIDE);
-  cctx.setTransform(a, b, -b, a, SIDE / 2 - a * m.x + b * m.y, SIDE / 2 - b * m.x - a * m.y);
-  cctx.imageSmoothingQuality = 'high';
-  cctx.drawImage(work, 0, 0);
-  const d = cctx.getImageData(0, 0, SIDE, SIDE).data, grey = new Uint8Array(SIDE * SIDE);
-  for (let i = 0, j = 0; i < grey.length; i++, j += 4) grey[i] = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+  xf = {a: a / n, b: b / n, x: src[3].x, y: src[3].y};
 
   const eyes = dist(pts[0], pts[1]) || 1;
   const nose = dist(p[1], p[234]) / (dist(p[1], p[454]) || 1);
-  lips(t, grey, dist(p[13], p[14]) / eyes, dist(p[61], p[291]) / eyes, dist(face[61], face[291]), nose < 0.36 || nose > 2.8);
+  lipNow = {gap: dist(face[13], face[14]) / eyes, wide: dist(face[61], face[291]) / eyes, px: dist(face[61], face[291]), away: nose < 0.36 || nose > 2.8};
+  fresh = true;
+}
+/** Cuts the 96x96 grey mouth out of the current camera picture. */
+function grab(t) {
+  if (!xf || !lipNow) return;
+  const {a, b, x, y} = xf;
+  cctx.setTransform(1, 0, 0, 1, 0, 0); cctx.fillStyle = '#000'; cctx.fillRect(0, 0, SIDE, SIDE);
+  cctx.setTransform(a, b, -b, a, SIDE / 2 - a * x + b * y, SIDE / 2 - b * x - a * y);
+  cctx.imageSmoothingQuality = 'high';
+  cctx.drawImage(video, 0, 0);
+  const d = cctx.getImageData(0, 0, SIDE, SIDE).data, grey = new Uint8Array(SIDE * SIDE);
+  for (let i = 0, j = 0; i < grey.length; i++, j += 4) grey[i] = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+  const now = performance.now();
+  if (lastGrab && now - lastGrab < 500) grabFps += (1000 / Math.max(1, now - lastGrab) - grabFps) * (grabFps ? 0.05 : 1);
+  lastGrab = now;
+  lips(t, grey, lipNow, fresh);
+  fresh = false;
 }
 
 /* ---------------------------------------------------------------- deciding when someone is talking */
@@ -315,10 +330,11 @@ let last = null, motion = 0, floor = 0.02, lipPx = 0, turned = false;
 let trail = [], seen = 0;          // recent mouth openings, and when this face first showed up
 let recent = [], talk = null, manual = false, talkId = 0;
 
-function lips(t, grey, gap, wide, px, away) {
+function lips(t, grey, {gap, wide, px, away}, fresh) {
   if (last && t <= last.t) return;
   if (!last || t - last.t > 0.4) { trail = []; seen = t; }
   last = {t};
+  if (fresh) {
   // Movement is how far the mouth travelled in the last 0.3 s, as a share of the distance between
   // the eyes. Each point averages three pictures so tracking jitter doesn't count as talking.
   trail.push({t, gap, wide});
@@ -327,11 +343,12 @@ function lips(t, grey, gap, wide, px, away) {
   const range = k => soft.length ? Math.max(...soft.map(q => q[k])) - Math.min(...soft.map(q => q[k])) : 0;
   motion = Math.hypot(range(0), 0.6 * range(1));
   if (t - seen > 0.6) floor = clamp(floor + (motion - floor) * (motion < floor ? 0.08 : 0.001), 0.01, 0.05);
+  }
   lipPx += (px - lipPx) * (lipPx ? 0.15 : 1); turned = away;
   const f = {t, grey, motion};
   if (talk) {
     talk.frames.push(f);
-    if (motion > Math.max(0.035, floor * 1.6)) talk.heard = t;
+    if (motion > Math.max(0.02, floor * 1.4)) talk.heard = t;
     const long = t - talk.frames[0].t;
     if (!manual && t - talk.heard > PAUSE) endTalk();
     else if (long > LONGEST) splitTalk();
@@ -339,8 +356,8 @@ function lips(t, grey, gap, wide, px, away) {
   } else {
     recent.push(f);
     while (recent.length && t - recent[0].t > 0.45) recent.shift();
-    const start = Math.max(0.06, floor * 2.4);
-    if ($('autobox').checked && ready && t - seen > 0.6 && recent.length > 5 && recent.slice(-4).every(r => r.motion > start)) beginTalk(t);
+    const start = Math.max(0.035, floor * 2.2), lately = recent.filter(r => t - r.t < 0.15);
+    if ($('autobox').checked && ready && t - seen > 0.6 && recent.length > 5 && lately.length > 2 && lately.every(r => r.motion > start)) beginTalk(t);
   }
 }
 function lipsLost(t) {
@@ -350,16 +367,16 @@ function lipsLost(t) {
 }
 function beginTalk(t) { talk = {id: ++talkId, frames: recent, heard: t, drafted: 0}; recent = []; }
 function endTalk() {
-  const u = talk; talk = null; manual = false; recButton();
+  const u = talk, hand = manual; talk = null; manual = false; recButton();
   while (u.frames.length && u.frames[u.frames.length - 1].t > u.heard + 0.35) u.frames.pop();
-  finish(u.frames);
+  finish(u.frames, hand);
 }
 /** Nobody paused for a while: cut at the stillest moment near the end and carry on. */
 function splitTalk() {
   const f = talk.frames, from = f.findIndex(x => x.t > f[f.length - 1].t - 3);
   let cut = from;
   for (let i = from; i < f.length - 8; i++) if (f[i].motion < f[cut].motion) cut = i;
-  finish(f.slice(0, cut + 1));
+  finish(f.slice(0, cut + 1), manual);
   talk = {id: ++talkId, frames: f.slice(cut), heard: talk.heard, drafted: 0};
 }
 /** The model expects exactly 25 pictures a second, whatever the camera gives. */
@@ -447,11 +464,11 @@ async function draft() {
   } catch {}
   drafting = false;
 }
-function finish(frames) {
+function finish(frames, hand) {
   const sofar = $('live').textContent;
   $('live').hidden = true; $('live').textContent = '';
   if (!frames.length || frames[frames.length - 1].t - frames[0].t < 0.5) return;
-  const body = pack(frames), line = addLine(sofar);
+  const body = pack(frames), line = addLine(sofar, hand);
   waiting++;
   chain = chain.then(async () => {
     try { line.set(await ask(true, body)); } catch { line.fail('Reading failed'); }
@@ -473,7 +490,7 @@ function showWords(el, words) {
 }
 const toEnd = () => { $('text').scrollTop = $('text').scrollHeight; };
 function tools() { for (const id of ['copy', 'save', 'clear']) $(id).disabled = !lines.length; $('empty').hidden = !!lines.length; }
-function addLine(sofar) {
+function addLine(sofar, hand) {
   const li = document.createElement('li'), say = document.createElement('button');
   say.className = 'say wait'; say.textContent = sofar || 'Reading'; say.disabled = true;
   li.append(say); $('lines').append(li);
@@ -483,6 +500,7 @@ function addLine(sofar) {
   line.set = guesses => {
     if (!lines.includes(line)) return;                 // cleared meanwhile
     guesses = (guesses || []).filter(g => g.length);
+    if (!guesses.length && !hand) return drop();
     if (!guesses.length) { say.classList.remove('wait'); say.classList.add('mid'); say.textContent = 'Couldn\'t make out any words. Closer, facing the camera and in good light works best.'; return; }
     say.classList.remove('wait'); say.disabled = guesses.length < 2;
     const use = i => { line.text = plain(guesses[i]); showWords(say, guesses[i]); };
@@ -555,7 +573,7 @@ function status() {
     else if (px < LIPS_MIN) b = 'Lips are ' + px + ' px wide, too small to read. ' + (cam.hw < cam.hwMax - 0.05 ? 'Zoom in.' : 'Get closer.');
     else if (px < LIPS_GOOD) b = 'Lips are ' + px + ' px wide, so expect mistakes. ' + (cam.hw < cam.hwMax - 0.05 ? 'Zoom in.' : 'Get closer.');
     else b = 'Clear view of the lips';
-    if (fps && fps < 17 && (cam.isFile || eased || timed > 90)) b = 'This device is tracking slowly (' + Math.round(fps) + ' a second), so expect mistakes.';
+    if (grabFps && grabFps < 20 && (cam.isFile || eased || timed > 90)) b = 'Only ' + Math.round(grabFps) + ' pictures a second reach the reader, so expect mistakes.';
   }
   if (a + b === said) return;
   said = a + b;
@@ -583,24 +601,28 @@ let tick = 0;
 
 /* ---------------------------------------------------------------- frame loop */
 let busy = false, lastDone = 0, lastFrame = -1;
-async function onFrame(now, meta) {
+function onFrame(now, meta) {
   schedule();
-  if (busy || !running || trackerDead || video.readyState < 2) return;
+  if (!running || trackerDead || video.readyState < 2) return;
   const t = cam.isFile ? (meta ? meta.mediaTime : video.currentTime) : now / 1000;
   if (t === lastFrame) return;
-  lastFrame = t; busy = true;
-  try { await analyse(t); }
-  catch (e) { console.error(e); trackerDead = true; }
+  lastFrame = t;
+  grab(t);
+  if (busy) return;
+  busy = true;
+  analyse(t).catch(e => { console.error(e); trackerDead = true; }).finally(afterTrack);
+}
+async function afterTrack() {
   busy = false;
   const d = performance.now();
   if (lastDone && lock) fps += (1000 / Math.max(1, d - lastDone) - fps) * (fps ? 0.05 : 1);
   lastDone = d;
-  if (track && !eased && lock && ++timed > 90 && fps < 21 && Math.max(video.videoWidth, video.videoHeight) > 2000) {
+  if (track && !eased && lock && ++timed > 90 && grabFps < 22 && Math.max(video.videoWidth, video.videoHeight) > 2000) {
     eased = true;                      // 4K is too much for this phone: smooth beats sharp
     const was = video.videoWidth;
     try { await track.applyConstraints({width: {ideal: 1920}, height: {ideal: 1080}, frameRate: {ideal: 30}}); } catch {}
     const k = video.videoWidth / was; cam.cx *= k; cam.cy *= k;
-    aim++; lock = face = null; shapes.length = 0; sweepAt = 0; fps = 0;
+    aim++; lock = face = null; shapes.length = 0; xf = null; sweepAt = 0; fps = 0; grabFps = 0;
   }
 }
 let eased = false, timed = 0;
@@ -613,7 +635,7 @@ function schedule() {
 function reset() {
   if (talk) endTalk();
   if (stream) stream.getTracks().forEach(t => t.stop());
-  aim++; stream = track = null; lock = face = pick = last = null; recent = []; shapes.length = 0; sweepAt = 0; lastFrame = -1; fps = 0;
+  aim++; stream = track = null; lock = face = pick = last = lipNow = null; grabFps = lastGrab = 0; recent = []; shapes.length = 0; xf = null; sweepAt = 0; lastFrame = -1; fps = 0;
   if (video.src) { URL.revokeObjectURL(video.src); video.removeAttribute('src'); }
   video.srcObject = null; eased = false; timed = 0;
   Object.assign(cam, {zoom: 1, hw: 1, hwMax: 1, hwBase: 1});
@@ -714,7 +736,7 @@ view.onpointerup = view.onpointercancel = e => {
   const m = Math.min(v.w, v.h);
   if (talk) endTalk();
   pick = [0.2, 0.35, 0.6, 1].map(k => ({x: x - m * k / 2, y: y - m * k / 2, size: m * k}));
-  aim++; lock = face = null; shapes.length = 0; sweepAt = 0; setFollow(true);
+  aim++; lock = face = null; shapes.length = 0; xf = null; sweepAt = 0; setFollow(true);
 };
 view.addEventListener('wheel', e => { e.preventDefault(); setZoom(cam.zoom * Math.exp(-e.deltaY * 0.002)); }, {passive: false});
 addEventListener('keydown', e => {
