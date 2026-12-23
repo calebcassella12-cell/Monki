@@ -1,5 +1,5 @@
 // Keeps the app on the phone so it opens with no signal. The model itself is stored separately by reader.js.
-const CACHE = 'lip-reader-2';
+const CACHE = 'lip-reader-3';
 const FILES = ['./', 'reader.js', 'decode.js', 'tokens.json', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png',
   'atkinson-hyperlegible-latin-400-normal.woff2', 'atkinson-hyperlegible-latin-700-normal.woff2',
   'ort/ort.wasm.min.mjs', 'ort/ort-wasm-simd-threaded.mjs', 'ort/ort-wasm-simd-threaded.wasm',
