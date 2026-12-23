@@ -1,0 +1,8 @@
+Lip Reader
+
+Reading model: Auto-AVSR by Pingchuan Ma et al. (code Apache 2.0), compressed for browsers and published at
+huggingface.co/eschmechel/auto-avsr-lrs3-vsr-int8-onnx. Trained on LRS3: research and non-commercial use only.
+The model is not included here; each phone downloads it from that page.
+Face tracking: MediaPipe Face Mesh, Google, Apache 2.0.
+Model runtime: ONNX Runtime Web 1.30.0, Microsoft, MIT.
+Font: Atkinson Hyperlegible, Braille Institute, SIL Open Font License.

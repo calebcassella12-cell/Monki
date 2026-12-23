@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lip Reader">
+<meta name="theme-color" content="#1d0f14">
+<meta name="robots" content="noindex">
+<title>Lip Reader</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23ff4d63' d='M2 16Q10 4 16 9Q22 4 30 16Q16 32 2 16Z'/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:Atkinson;src:url(atkinson-hyperlegible-latin-400-normal.woff2);font-weight:400}
+@font-face{font-family:Atkinson;src:url(atkinson-hyperlegible-latin-700-normal.woff2);font-weight:700}
+:root{color-scheme:light dark;--dark:#1d0f14;--lip:#ff4d63;--panel:light-dark(#ffd8cf,#2f131b);--ink:light-dark(#1d0f14,#ffe6e0);--soft:light-dark(#7a4148,#d19b9b);--line:light-dark(#eab3a9,#54252f);--btn:light-dark(#1d0f14,#ffe6e0);--btnink:light-dark(#fff,#1d0f14)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--dark)}
+body{font:16px/1.45 Atkinson,system-ui,sans-serif;color:var(--ink);display:grid;grid-template-rows:minmax(0,1.45fr) minmax(210px,1fr);height:100dvh}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:0 14px;font-weight:700}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--lip);outline-offset:2px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+#viewer{position:relative;overflow:hidden;background:var(--dark);color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block}
+.top,.low{position:absolute;left:0;right:0;display:flex;gap:8px;padding:10px max(12px,env(safe-area-inset-right)) 10px max(12px,env(safe-area-inset-left));pointer-events:none}
+.top{top:env(safe-area-inset-top);justify-content:space-between;align-items:start}
+.low{bottom:0;flex-direction:column;align-items:stretch;background:linear-gradient(transparent,#1d0f14cc 45%)}
+.top>*,.low>*{pointer-events:auto}
+.glass{background:#1d0f14c9;color:#fff}
+.group{display:flex;gap:8px;flex-wrap:wrap;justify-content:end}
+#camera{appearance:none;border:0;border-radius:10px;min-height:44px;padding:0 14px;max-width:46vw;font-weight:700;text-overflow:ellipsis}
+#camera option{color:#1d0f14;background:#fff}
+#status{align-self:flex-start;font-weight:700;padding:4px 0;text-shadow:0 1px 3px #000}
+#status small{font-weight:400;font-size:15px;display:block}
+.zoom{display:flex;align-items:center;gap:10px}
+.zoom button{width:44px;padding:0;font-size:24px;line-height:1}
+.zoom output{width:3.4em;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+#zoom{flex:1;appearance:none;-webkit-appearance:none;height:44px;background:transparent;margin:0}
+#zoom::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:#ffffff66}
+#zoom::-moz-range-track{height:6px;border-radius:3px;background:#ffffff66}
+#zoom::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-11px;border-radius:50%;background:#fff}
+#zoom::-moz-range-thumb{width:28px;height:28px;border:0;border-radius:50%;background:#fff}
+#close{width:104px;margin:0;flex:none}
+#close canvas{width:104px;height:104px;display:block;border-radius:10px;background:#000}
+#close figcaption{font-size:14px;text-align:center;text-shadow:0 1px 3px #000}
+
+#intro{position:absolute;inset:0;z-index:2;display:grid;grid-auto-rows:max-content;align-content:safe center;justify-items:center;gap:12px;overflow-y:auto;touch-action:pan-y;padding:calc(16px + env(safe-area-inset-top)) 20px 16px;text-align:center;background:var(--dark)}
+#intro svg{width:min(58vw,380px,48vh);aspect-ratio:400/170;height:auto}
+#intro h1{margin:0;font-size:clamp(32px,7vw,48px);line-height:1.05}
+#intro p{margin:0;max-width:36ch;color:#e9c6c2}
+#intro .group{justify-content:center}
+#start{background:var(--lip);color:#1d0f14}
+#install{border-top:1px solid #54252f;padding-top:12px}
+#problem{color:#fff!important;font-weight:700}
+
+#panel{background:var(--panel);display:grid;grid-template-rows:auto auto minmax(0,1fr);overflow:hidden}
+#model{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+#modeltext{flex:1 1 190px}
+#get{background:var(--btn);color:var(--btnink)}
+#model progress{width:100%;height:8px;accent-color:var(--lip);display:block}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.bar .fill{flex:1}
+.bar button{background:transparent;padding:0 10px}
+#rec{background:var(--btn);color:var(--btnink);padding:0 16px}
+#rec.on{background:var(--lip);color:#1d0f14}
+#auto{display:flex;gap:8px;align-items:center;min-height:44px;font-weight:700}
+#auto input{width:22px;height:22px;accent-color:var(--lip)}
+#text{overflow-y:auto;padding:14px 16px calc(18px + env(safe-area-inset-bottom));font-size:clamp(21px,2.6vw,28px);line-height:1.35}
+#lines{list-style:none;margin:0;padding:0}
+#lines li{margin:0 0 12px}
+.say{display:block;width:100%;min-height:0;padding:0;text-align:left;font-weight:400;background:transparent;border-radius:4px}
+.say i,#live i{font-style:normal}
+.say .mid{color:var(--soft)}
+.say .bad{color:var(--soft);text-decoration:underline dotted 2px;text-underline-offset:5px}
+.wait{opacity:.6}
+.alts{display:grid;gap:6px;margin:8px 0 4px;padding-left:14px;font-size:18px}
+.alts button{background:light-dark(#fff,#43202a);text-align:left;font-weight:400;padding:9px 12px}
+#live{margin:0;color:var(--soft)}
+#empty{margin:0;font-size:18px;color:var(--soft);max-width:52ch}
+
+@media(max-width:480px){.bar{padding:6px 10px;gap:2px}.bar button{padding:0 8px}#rec{padding:0 12px;margin-right:6px}#close{width:84px}#close canvas{width:84px;height:84px}}
+@media(orientation:landscape) and (max-height:480px){body{grid-template-rows:minmax(0,1.6fr) minmax(130px,1fr)}#intro svg{display:none}.bar{padding:2px 12px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<section id="viewer" aria-label="Camera">
+  <canvas id="view"></canvas>
+  <div class="top" id="topbar" hidden>
+    <figure id="close"><canvas width="96" height="96"></canvas><figcaption>Lips</figcaption></figure>
+    <div class="group">
+      <label class="sr" for="camera">Camera</label>
+      <select id="camera" class="glass"></select>
+      <button id="follow" class="glass" aria-pressed="true">Follow on</button>
+    </div>
+  </div>
+  <div class="low" id="lowbar" hidden>
+    <div id="status" role="status"></div>
+    <div class="zoom">
+      <button id="out" class="glass" aria-label="Zoom out">&minus;</button>
+      <label class="sr" for="zoom">Zoom</label>
+      <input id="zoom" type="range" min="0" max="1" step="0.001" value="0">
+      <button id="in" class="glass" aria-label="Zoom in">+</button>
+      <output id="zoomval" for="zoom">1.0×</output>
+    </div>
+  </div>
+  <div id="intro">
+    <svg id="mouth" viewBox="0 0 400 170" aria-hidden="true"></svg>
+    <h1>Lip Reader</h1>
+    <p id="problem" role="alert" hidden></p>
+    <p>Tell people before you read their lips. Everything runs on this phone, and video is never saved.</p>
+    <div class="group">
+      <button id="start">Start camera</button>
+      <button id="open" class="glass" style="background:#43202a">Open a video</button>
+    </div>
+    <p id="install" hidden></p>
+  </div>
+  <input id="file" type="file" accept="video/*" hidden>
+</section>
+
+<section id="panel" aria-label="What they said">
+  <div id="model"><span id="modeltext" role="status">Starting</span><button id="get" hidden>Download</button><progress id="modelbar" max="1"></progress></div>
+  <div class="bar">
+    <button id="rec" disabled>Read now</button>
+    <label id="auto"><input type="checkbox" id="autobox" checked>Auto</label>
+    <span class="fill"></span>
+    <button id="copy" disabled>Copy</button>
+    <button id="save" disabled>Save</button>
+    <button id="clear" disabled>Clear</button>
+  </div>
+  <div id="text" aria-live="polite">
+    <ol id="lines"></ol>
+    <p id="live" hidden></p>
+    <p id="empty">Words show up here after someone in view talks. Faint words are guesses. Tap a line to see what else it could have been.</p>
+  </div>
+</section>
+
+<video id="video" playsinline muted style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></video>
+
+<script src="face/face_mesh.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const video = $('video'), view = $('view'), viewer = $('viewer'), vctx = view.getContext('2d');
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/* ---------------------------------------------------------------- settings */
+const SIDE = 96, FPS = 25;
+const WORK = 512;                 // size of the picture handed to the face tracker
+const MAX_DIGITAL = 10;           // zoom beyond what the lens can do
+const PAUSE = 0.75;               // seconds of still lips that end a sentence
+const LONGEST = 8;                // seconds before a long sentence gets split
+const LIPS_GOOD = 45, LIPS_MIN = 24;   // lip width in real camera pixels
+// Where the eyes, nose base and mouth sit in the pictures the model learned from.
+const REF = [[102.074, 94.272], [156.361, 93.578], [129.004, 135.903], [129.313, 157.823]];
+const OUTER = [61,146,91,181,84,17,314,405,321,375,291,409,270,269,267,0,37,39,40,185];
+const INNER = [78,95,88,178,87,14,317,402,318,324,308,415,310,311,312,13,82,81,80,191];
+const EYE_R = [33,160,158,133,153,144], EYE_L = [362,385,387,263,373,380], NOSE = [98,97,2,326,327];
+
+/* ---------------------------------------------------------------- zoom and view */
+const cam = {zoom: 1, hw: 1, hwMax: 1, hwBase: 1, cx: 0, cy: 0, follow: true, isFile: false};
+let track = null, stream = null, running = false;
+const maxZoom = () => cam.hwMax * MAX_DIGITAL;
+const digital = () => cam.zoom / cam.hw;
+
+let hwBusy = false;
+async function applyHardware() {
+  if (hwBusy || cam.hwMax <= 1.01) return;
+  hwBusy = true;
+  try {
+    let want;
+    while (track && (want = clamp(cam.zoom, 1, cam.hwMax)) !== cam.hw) {
+      await track.applyConstraints({advanced: [{zoom: want * cam.hwBase}]});
+      cam.hw = want;
+      aim++; lock = null; shapes.length = 0; sweepAt = 0;    // the picture jumped, so find the face again
+    }
+  } catch { cam.hwMax = cam.hw = 1; }
+  hwBusy = false;
+}
+function setZoom(z) {
+  cam.zoom = clamp(z, 1, maxZoom());
+  $('zoom').value = Math.log(cam.zoom) / Math.log(maxZoom());
+  $('zoomval').value = cam.zoom.toFixed(1) + '×';
+  $('zoom').setAttribute('aria-valuetext', cam.zoom.toFixed(1) + ' times');
+  if (cam.zoom <= cam.hwMax && cam.hwMax > 1.01) { cam.cx = video.videoWidth / 2; cam.cy = video.videoHeight / 2; }
+  applyHardware();
+}
+function setFollow(on) {
+  cam.follow = on;
+  $('follow').textContent = on ? 'Follow on' : 'Follow off';
+  $('follow').setAttribute('aria-pressed', on);
+}
+/** The part of the camera picture on screen, in camera pixels. */
+function visible() {
+  const vw = video.videoWidth || 1, vh = video.videoHeight || 1;
+  const cw = viewer.clientWidth, ch = viewer.clientHeight;
+  const s = Math.max(cw / vw, ch / vh) * Math.max(1, digital());
+  const w = cw / s, h = ch / s;
+  cam.cx = clamp(cam.cx, w / 2, vw - w / 2);
+  cam.cy = clamp(cam.cy, h / 2, vh - h / 2);
+  return {x: cam.cx - w / 2, y: cam.cy - h / 2, w, h, s};
+}
+
+/* ---------------------------------------------------------------- finding and tracking the face */
+const work = document.createElement('canvas'); work.width = work.height = WORK;
+const wctx = work.getContext('2d', {alpha: false});
+const crop = $('close').firstElementChild, cctx = crop.getContext('2d', {willReadFrequently: true});
+const mesh = new FaceMesh({locateFile: f => 'face/' + f});
+mesh.setOptions({maxNumFaces: 1, refineLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5});
+let found = null;
+mesh.onResults(r => { found = r.multiFaceLandmarks && r.multiFaceLandmarks[0] || null; });
+
+let lock = null;            // {x, y, size} square of the camera picture around the face
+let face = null;            // latest landmarks, in camera pixels
+let misses = 0, sweepAt = 0, pick = null, trackerDead = false;
+let aim = 0;                // goes up whenever we should forget what the tracker is working on
+const shapes = [];          // recent head shapes, averaged to steady the crop
+let fps = 0;
+
+/** Squares to search. Small, far faces are only found when we look at part of the picture at a time. */
+function sweep() {
+  if (pick) return pick;
+  const v = visible(), big = Math.max(v.w, v.h), small = Math.min(v.w, v.h);
+  const out = [{x: v.x + v.w / 2 - big / 2, y: v.y + v.h / 2 - big / 2, size: big}];
+  for (const f of [1, 0.6, 0.36]) {
+    const size = small * f;
+    const nx = Math.ceil((v.w - size) / (size * 0.72)) + 1, ny = Math.ceil((v.h - size) / (size * 0.72)) + 1;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++)
+      out.push({x: v.x + (nx > 1 ? i * (v.w - size) / (nx - 1) : 0), y: v.y + (ny > 1 ? j * (v.h - size) / (ny - 1) : 0), size});
+  }
+  // Middle first: that is where people point the camera.
+  const cx = v.x + v.w / 2, cy = v.y + v.h / 2, d = t => Math.hypot(t.x + t.size / 2 - cx, t.y + t.size / 2 - cy);
+  return [out[0], ...out.slice(1).sort((a, b) => b.size - a.size || d(a) - d(b))];
+}
+function mean(p, ids) {
+  let x = 0, y = 0;
+  for (const i of ids) { x += p[i].x; y += p[i].y; }
+  return {x: x / ids.length, y: y / ids.length};
+}
+
+async function analyse(t) {
+  let box = lock, tiles;
+  if (!box) { tiles = sweep(); box = tiles[sweepAt++ % tiles.length]; }
+  const s = WORK / box.size;
+  wctx.setTransform(1, 0, 0, 1, 0, 0);
+  wctx.fillStyle = '#000'; wctx.fillRect(0, 0, WORK, WORK);
+  wctx.setTransform(s, 0, 0, s, -box.x * s, -box.y * s);
+  wctx.drawImage(video, 0, 0);
+  found = null;
+  const mine = aim;
+  await mesh.send({image: work});
+  if (mine !== aim) return;
+  if (found) hit(found, box, t); else miss(tiles, t);
+}
+function miss(tiles, t) {
+  face = null;
+  if (lock && ++misses > 5) { lock = null; shapes.length = 0; sweepAt = 0; }
+  if (pick && sweepAt >= pick.length) { pick = null; sweepAt = 0; }
+  if (!lock) lipsLost(t);
+}
+function hit(lm, box, t) {
+  misses = 0; pick = null;
+  const p = lm.map(q => ({x: q.x * WORK, y: q.y * WORK}));       // in the work picture
+  const k = box.size / WORK;
+  face = p.map(q => ({x: box.x + q.x * k, y: box.y + q.y * k})); // in the camera picture
+  const tall = Math.max(dist(face[10], face[152]), dist(face[234], face[454]) * 1.1);
+  const mid = {x: (face[10].x + face[152].x) / 2, y: (face[10].y + face[152].y) / 2}, size = tall * 2;
+  // Move the square only when it has drifted, so the tracker sees a steady picture.
+  if (!lock || Math.abs(lock.x + lock.size / 2 - mid.x) > tall * 0.16 || Math.abs(lock.y + lock.size / 2 - mid.y) > tall * 0.16
+      || size > lock.size * 1.18 || size < lock.size * 0.82) lock = {x: mid.x - size / 2, y: mid.y - size / 2, size};
+  if (cam.follow && digital() > 1.02) {
+    const ease = shapes.length ? 0.15 : 0.5;
+    cam.cx += (face[13].x - cam.cx) * ease; cam.cy += (face[13].y - cam.cy) * ease;
+  }
+
+  // Straighten the head and cut out the mouth the same way the model's training pictures were cut.
+  const pts = [mean(p, EYE_R), mean(p, EYE_L), mean(p, NOSE), mean(p, [...OUTER, ...INNER])];
+  const c = mean(pts, [0, 1, 2, 3]);
+  shapes.push(pts.map(q => ({x: (q.x - c.x) * k, y: (q.y - c.y) * k})));
+  if (shapes.length > 7) shapes.shift();
+  const src = pts.map((_, i) => {
+    const m = mean(shapes.map(h => h[i]), shapes.map((_, j) => j));
+    return {x: m.x / k + c.x, y: m.y / k + c.y};
+  });
+  const sc = mean(src, [0, 1, 2, 3]), rx = REF.reduce((a, r) => a + r[0], 0) / 4, ry = REF.reduce((a, r) => a + r[1], 0) / 4;
+  let a = 0, b = 0, n = 0;
+  src.forEach((q, i) => {
+    const x = q.x - sc.x, y = q.y - sc.y, u = REF[i][0] - rx, v = REF[i][1] - ry;
+    a += x * u + y * v; b += x * v - y * u; n += x * x + y * y;
+  });
+  a /= n; b /= n;
+  const m = src[3];
+  cctx.setTransform(1, 0, 0, 1, 0, 0); cctx.fillStyle = '#000'; cctx.fillRect(0, 0, SIDE, SIDE);
+  cctx.setTransform(a, b, -b, a, SIDE / 2 - a * m.x + b * m.y, SIDE / 2 - b * m.x - a * m.y);
+  cctx.imageSmoothingQuality = 'high';
+  cctx.drawImage(work, 0, 0);
+  const d = cctx.getImageData(0, 0, SIDE, SIDE).data, grey = new Uint8Array(SIDE * SIDE);
+  for (let i = 0, j = 0; i < grey.length; i++, j += 4) grey[i] = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+
+  const eyes = dist(pts[0], pts[1]) || 1;
+  const nose = dist(p[1], p[234]) / (dist(p[1], p[454]) || 1);
+  lips(t, grey, dist(p[13], p[14]) / eyes, dist(p[61], p[291]) / eyes, dist(face[61], face[291]), nose < 0.36 || nose > 2.8);
+}
+
+/* ---------------------------------------------------------------- deciding when someone is talking */
+let last = null, motion = 0, floor = 0.02, lipPx = 0, turned = false;
+let trail = [], seen = 0;          // recent mouth openings, and when this face first showed up
+let recent = [], talk = null, manual = false, talkId = 0;
+
+function lips(t, grey, gap, wide, px, away) {
+  if (last && t <= last.t) return;
+  if (!last || t - last.t > 0.4) { trail = []; seen = t; }
+  last = {t};
+  // Movement is how far the mouth travelled in the last 0.3 s, as a share of the distance between
+  // the eyes. Each point averages three pictures so tracking jitter doesn't count as talking.
+  trail.push({t, gap, wide});
+  while (t - trail[0].t > 0.36) trail.shift();
+  const soft = trail.slice(2).map((q, i) => [(q.gap + trail[i].gap + trail[i + 1].gap) / 3, (q.wide + trail[i].wide + trail[i + 1].wide) / 3]);
+  const range = k => soft.length ? Math.max(...soft.map(q => q[k])) - Math.min(...soft.map(q => q[k])) : 0;
+  motion = Math.hypot(range(0), 0.6 * range(1));
+  if (t - seen > 0.6) floor = clamp(floor + (motion - floor) * (motion < floor ? 0.08 : 0.001), 0.01, 0.05);
+  lipPx += (px - lipPx) * (lipPx ? 0.15 : 1); turned = away;
+  const f = {t, grey, motion};
+  if (talk) {
+    talk.frames.push(f);
+    if (motion > Math.max(0.035, floor * 1.6)) talk.heard = t;
+    const long = t - talk.frames[0].t;
+    if (!manual && t - talk.heard > PAUSE) endTalk();
+    else if (long > LONGEST) splitTalk();
+    else draft();
+  } else {
+    recent.push(f);
+    while (recent.length && t - recent[0].t > 0.45) recent.shift();
+    const start = Math.max(0.06, floor * 2.4);
+    if ($('autobox').checked && ready && t - seen > 0.6 && recent.length > 5 && recent.slice(-4).every(r => r.motion > start)) beginTalk(t);
+  }
+}
+function lipsLost(t) {
+  last = null; motion = 0; lipPx = 0;
+  if (talk && t - talk.frames[talk.frames.length - 1].t > 0.4) endTalk();
+  if (!talk) recent = [];
+}
+function beginTalk(t) { talk = {id: ++talkId, frames: recent, heard: t, drafted: 0}; recent = []; }
+function endTalk() {
+  const u = talk; talk = null; manual = false; recButton();
+  while (u.frames.length && u.frames[u.frames.length - 1].t > u.heard + 0.35) u.frames.pop();
+  finish(u.frames);
+}
+/** Nobody paused for a while: cut at the stillest moment near the end and carry on. */
+function splitTalk() {
+  const f = talk.frames, from = f.findIndex(x => x.t > f[f.length - 1].t - 3);
+  let cut = from;
+  for (let i = from; i < f.length - 8; i++) if (f[i].motion < f[cut].motion) cut = i;
+  finish(f.slice(0, cut + 1));
+  talk = {id: ++talkId, frames: f.slice(cut), heard: talk.heard, drafted: 0};
+}
+/** The model expects exactly 25 pictures a second, whatever the camera gives. */
+function pack(frames) {
+  const t0 = frames[0].t, n = Math.floor((frames[frames.length - 1].t - t0) * FPS) + 1;
+  const out = new Uint8Array(n * SIDE * SIDE);
+  for (let i = 0, j = 0; i < n; i++) {
+    const t = t0 + i / FPS;
+    while (j < frames.length - 1 && Math.abs(frames[j + 1].t - t) <= Math.abs(frames[j].t - t)) j++;
+    out.set(frames[j].grey, i * SIDE * SIDE);
+  }
+  return out;
+}
+
+/* ---------------------------------------------------------------- the reader, running on this phone */
+let ready = false, drafting = false, chain = Promise.resolve(), waiting = 0;
+let worker = null, pace = 9, jobs = new Map(), jobId = 0, stage = 'starting';
+const store = {get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }};
+const cores = () => self.crossOriginIsolated ? clamp((navigator.hardwareConcurrency || 4) - 2, 1, 3) : 1;
+
+function boot(threads, fetchModel) {
+  if (worker) worker.terminate();
+  for (const j of jobs.values()) j.no(new Error('The reader restarted'));
+  jobs.clear(); ready = false; recButton();
+  worker = new Worker('reader.js', {type: 'module'});
+  worker.onerror = e => { e.preventDefault(); say('error', {error: 'The reader couldn\'t start in this browser. Update the phone and try again.'}); };
+  worker.onmessage = ({data: m}) => {
+    if (m.type === 'words') {
+      const j = jobs.get(m.id); jobs.delete(m.id);
+      if (m.pace) pace = m.pace;
+      if (j) m.error ? j.no(new Error(m.error)) : j.yes(m.guesses);
+      return;
+    }
+    // If the phone kills the page while loading, this note survives, and the next try goes gentler.
+    if (m.stage === 'loading') store.set('lip-loading', String(threads));
+    if (m.stage === 'ready') { store.set('lip-loading', null); store.set('lip-threads', String(threads)); pace = m.pace; }
+    if (m.stage === 'error' && stage === 'loading') {
+      store.set('lip-loading', null);
+      if (threads > 1) { store.set('lip-threads', '1'); return boot(1, false); }
+    }
+    say(m.stage, m);
+  };
+  worker.postMessage({type: 'start', threads, fetchModel});
+}
+function say(now, m = {}) {
+  stage = now; ready = now === 'ready';
+  $('model').hidden = ready;
+  $('modeltext').textContent = {
+    starting: 'Starting', needed: 'Get the reading model to begin. It\'s 203 MB, once only, so use wifi.',
+    downloading: 'Downloading the reading model, ' + Math.round((m.progress || 0) * 100) + '% of ' + (m.mb || 203) + ' MB. Keep this open.',
+    checking: 'Checking the download', loading: 'Loading the reading model', error: m.error}[now] || '';
+  $('get').hidden = now !== 'needed' && now !== 'error';
+  $('get').textContent = now === 'error' ? 'Try again' : 'Download';
+  $('modelbar').hidden = !['downloading', 'checking', 'loading'].includes(now);
+  if (now === 'downloading') $('modelbar').value = m.progress || 0; else $('modelbar').removeAttribute('value');
+  recButton();
+}
+$('get').onclick = () => {
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  say('starting'); boot(+store.get('lip-threads') || cores(), true);
+};
+function wake() {
+  const died = +store.get('lip-loading');
+  store.set('lip-loading', null);
+  if (died > 1) store.set('lip-threads', '1');
+  if (died === 1) return say('error', {error: 'The phone ran out of memory loading the model. Close other apps, then try again.'});
+  boot(Math.min(+store.get('lip-threads') || 9, cores()), false);
+}
+function ask(final, body) {
+  return new Promise((yes, no) => {
+    const id = ++jobId;
+    jobs.set(id, {yes, no});
+    worker.postMessage({type: 'read', id, final, grey: body.buffer}, [body.buffer]);
+  });
+}
+async function draft() {
+  // Each draft reads the sentence again from the start, so only do it when the phone has time to spare.
+  const u = talk, now = performance.now(), long = u.frames[u.frames.length - 1].t - u.frames[0].t;
+  if (drafting || waiting || !ready || u.frames.length < 12 || pace > 0.6 || now - u.drafted < Math.max(700, long * pace * 2500)) return;
+  drafting = true; u.drafted = now;
+  try {
+    const g = await ask(false, pack(u.frames));
+    if (talk === u && g[0].length) { showWords($('live'), g[0]); $('live').hidden = false; $('empty').hidden = true; toEnd(); }
+  } catch {}
+  drafting = false;
+}
+function finish(frames) {
+  const sofar = $('live').textContent;
+  $('live').hidden = true; $('live').textContent = '';
+  if (!frames.length || frames[frames.length - 1].t - frames[0].t < 0.5) return;
+  const body = pack(frames), line = addLine(sofar);
+  waiting++;
+  chain = chain.then(async () => {
+    try { line.set(await ask(true, body)); } catch { line.fail('Reading failed'); }
+    waiting--;
+  });
+}
+
+/* ---------------------------------------------------------------- transcript */
+const lines = [];
+const plain = g => { const s = g.map(w => w.w).join(' ').replace(/\bi\b/g, 'I'); return s.charAt(0).toUpperCase() + s.slice(1); };
+function showWords(el, words) {
+  const cased = plain(words).split(' ');
+  el.replaceChildren(...words.flatMap((w, i) => {
+    const s = document.createElement('i');
+    s.textContent = cased[i];
+    s.className = w.p > 0.6 ? '' : w.p > 0.3 ? 'mid' : 'bad';
+    return i ? [' ', s] : [s];
+  }));
+}
+const toEnd = () => { $('text').scrollTop = $('text').scrollHeight; };
+function tools() { for (const id of ['copy', 'save', 'clear']) $(id).disabled = !lines.length; $('empty').hidden = !!lines.length; }
+function addLine(sofar) {
+  const li = document.createElement('li'), say = document.createElement('button');
+  say.className = 'say wait'; say.textContent = sofar || 'Reading'; say.disabled = true;
+  li.append(say); $('lines').append(li);
+  const line = {text: '', at: new Date()};
+  lines.push(line); tools(); toEnd();
+  const drop = () => { li.remove(); lines.splice(lines.indexOf(line), 1); tools(); };
+  line.set = guesses => {
+    if (!lines.includes(line)) return;                 // cleared meanwhile
+    guesses = (guesses || []).filter(g => g.length);
+    if (!guesses.length) return drop();
+    say.classList.remove('wait'); say.disabled = guesses.length < 2;
+    const use = i => { line.text = plain(guesses[i]); showWords(say, guesses[i]); };
+    use(0); toEnd();
+    let alts = null;
+    say.setAttribute('aria-expanded', 'false');
+    say.onclick = () => {
+      say.setAttribute('aria-expanded', String(!alts));
+      if (alts) { alts.remove(); alts = null; return; }
+      alts = document.createElement('div'); alts.className = 'alts';
+      guesses.forEach((g, i) => {
+        if (plain(g) === line.text) return;
+        const b = document.createElement('button'); b.textContent = plain(g);
+        b.onclick = () => { use(i); say.click(); say.focus(); };
+        alts.append(b);
+      });
+      li.append(alts); alts.scrollIntoView({block: 'nearest'});
+    };
+  };
+  line.fail = msg => { if (lines.includes(line)) { say.classList.remove('wait'); say.classList.add('mid'); say.textContent = msg; } };
+  return line;
+}
+const transcript = () => lines.filter(l => l.text).map(l => l.at.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) + '  ' + l.text).join('\n');
+
+$('copy').onclick = async () => {
+  let ok = true;
+  try { await navigator.clipboard.writeText(transcript()); } catch { ok = false; }
+  $('copy').textContent = ok ? 'Copied' : 'Blocked';
+  setTimeout(() => $('copy').textContent = 'Copy', 1400);
+};
+const canShare = !!navigator.share && navigator.maxTouchPoints > 0;
+if (canShare) $('save').textContent = 'Share';
+$('save').onclick = () => {
+  if (canShare) return void navigator.share({text: transcript()}).catch(() => {});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([transcript() + '\n'], {type: 'text/plain'}));
+  a.download = 'lip-reader.txt'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+$('clear').onclick = () => { lines.length = 0; $('lines').replaceChildren(); tools(); };
+
+function recButton() {
+  $('rec').disabled = !running || (!ready && !talk);
+  $('rec').textContent = talk && manual ? 'Stop' : 'Read now';
+  $('rec').classList.toggle('on', !!(talk && manual));
+}
+$('rec').onclick = () => {
+  if (talk && manual) return endTalk();
+  if (!face) return;
+  if (!talk) beginTalk(last ? last.t : 0);
+  manual = true; recButton();
+};
+
+/* ---------------------------------------------------------------- drawing */
+function outline(ids, v) {
+  vctx.beginPath();
+  ids.forEach((i, n) => { const x = (face[i].x - v.x) * v.s, y = (face[i].y - v.y) * v.s; n ? vctx.lineTo(x, y) : vctx.moveTo(x, y); });
+  vctx.closePath();
+}
+let said = '';
+function status() {
+  let a, b = '';
+  if (trackerDead) a = 'Face tracking failed to load. Reload the page.';
+  else if (!face) { a = 'Looking for a face'; b = 'Tap a person to pick them'; }
+  else {
+    const px = Math.round(lipPx);
+    a = talk ? 'Reading' : waiting > 1 ? 'Watching, and catching up on the text' : 'Watching';
+    if (turned) b = 'They are turned away. A front view reads best.';
+    else if (px < LIPS_MIN) b = 'Lips are ' + px + ' px wide, too small to read. ' + (cam.hw < cam.hwMax - 0.05 ? 'Zoom in.' : 'Get closer.');
+    else if (px < LIPS_GOOD) b = 'Lips are ' + px + ' px wide, so expect mistakes. ' + (cam.hw < cam.hwMax - 0.05 ? 'Zoom in.' : 'Get closer.');
+    else b = 'Clear view of the lips';
+    if (fps && fps < 17 && (cam.isFile || eased || timed > 90)) b = 'This device is tracking slowly (' + Math.round(fps) + ' a second), so expect mistakes.';
+  }
+  if (a + b === said) return;
+  said = a + b;
+  const s = document.createElement('small'); s.textContent = b;
+  $('status').replaceChildren(a, s);
+}
+function draw() {
+  requestAnimationFrame(draw);
+  if (!running || !video.videoWidth) return;
+  const r = Math.min(2, devicePixelRatio || 1), W = Math.round(viewer.clientWidth * r), H = Math.round(viewer.clientHeight * r);
+  if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
+  const v = visible();
+  vctx.setTransform(r, 0, 0, r, 0, 0);
+  vctx.imageSmoothingQuality = 'high';
+  vctx.drawImage(video, v.x, v.y, v.w, v.h, 0, 0, viewer.clientWidth, viewer.clientHeight);
+  if (face) {
+    const thick = clamp(dist(face[61], face[291]) * v.s * 0.022, 1, 3.5) * (talk ? 1.4 : 1);
+    vctx.lineJoin = 'round'; vctx.strokeStyle = '#ff4d63'; vctx.lineWidth = thick;
+    outline(OUTER, v); vctx.stroke();
+    vctx.lineWidth = thick * 0.65; outline(INNER, v); vctx.stroke();
+  }
+  if (tick++ % 12 === 0) status();
+}
+let tick = 0;
+
+/* ---------------------------------------------------------------- frame loop */
+let busy = false, lastDone = 0, lastFrame = -1;
+async function onFrame(now, meta) {
+  schedule();
+  if (busy || !running || trackerDead || video.readyState < 2) return;
+  const t = cam.isFile ? (meta ? meta.mediaTime : video.currentTime) : now / 1000;
+  if (t === lastFrame) return;
+  lastFrame = t; busy = true;
+  try { await analyse(t); }
+  catch (e) { console.error(e); trackerDead = true; }
+  busy = false;
+  const d = performance.now();
+  if (lastDone && lock) fps += (1000 / Math.max(1, d - lastDone) - fps) * (fps ? 0.05 : 1);
+  lastDone = d;
+  if (track && !eased && lock && ++timed > 90 && fps < 21 && Math.max(video.videoWidth, video.videoHeight) > 2000) {
+    eased = true;                      // 4K is too much for this phone: smooth beats sharp
+    const was = video.videoWidth;
+    try { await track.applyConstraints({width: {ideal: 1920}, height: {ideal: 1080}, frameRate: {ideal: 30}}); } catch {}
+    const k = video.videoWidth / was; cam.cx *= k; cam.cy *= k;
+    aim++; lock = face = null; shapes.length = 0; sweepAt = 0; fps = 0;
+  }
+}
+let eased = false, timed = 0;
+function schedule() {
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(onFrame);
+  else requestAnimationFrame(n => onFrame(n, null));
+}
+
+/* ---------------------------------------------------------------- camera and video files */
+function reset() {
+  if (talk) endTalk();
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  aim++; stream = track = null; lock = face = pick = last = null; recent = []; shapes.length = 0; sweepAt = 0; lastFrame = -1; fps = 0;
+  if (video.src) { URL.revokeObjectURL(video.src); video.removeAttribute('src'); }
+  video.srcObject = null; eased = false; timed = 0;
+  Object.assign(cam, {zoom: 1, hw: 1, hwMax: 1, hwBase: 1});
+}
+function show() {
+  $('intro').hidden = true; $('topbar').hidden = $('lowbar').hidden = false;
+  cam.cx = video.videoWidth / 2; cam.cy = video.videoHeight / 2;
+  running = true; setZoom(1); setFollow(true); recButton();
+  if (!show.on) { show.on = true; schedule(); draw(); }
+}
+function problem(msg) {
+  running = false; $('problem').textContent = msg; $('problem').hidden = false; $('intro').hidden = false;
+  $('topbar').hidden = $('lowbar').hidden = true; recButton();
+}
+async function startCamera(id) {
+  if (!navigator.mediaDevices) return problem('This browser won\'t give this page the camera. Open the https address.');
+  reset(); cam.isFile = false;
+  const base = {width: {ideal: 3840}, height: {ideal: 2160}, ...(id ? {deviceId: {exact: id}} : {facingMode: {ideal: 'environment'}})};
+  try {
+    // Far lips need every pixel, but reading needs smooth motion more, so 4K only if it runs at 24+.
+    const tries = [{...base, frameRate: {min: 24, ideal: 30}},
+      {...base, width: {ideal: 1920}, height: {ideal: 1080}, frameRate: {min: 24, ideal: 30}},
+      {...base, width: {ideal: 1280}, height: {ideal: 720}, frameRate: {ideal: 30}}];
+    for (const [i, v] of tries.entries()) {
+      try { stream = await navigator.mediaDevices.getUserMedia({audio: false, video: v}); break; }
+      catch (e) { if (e.name !== 'OverconstrainedError' || i === tries.length - 1) throw e; }
+    }
+    track = stream.getVideoTracks()[0];
+    video.srcObject = stream; await video.play();
+    const caps = track.getCapabilities ? track.getCapabilities() : {}, set = track.getSettings();
+    if (caps.zoom && caps.zoom.max) { cam.hwBase = set.zoom || caps.zoom.min || 1; cam.hwMax = Math.max(1, caps.zoom.max / cam.hwBase); }
+    track.onended = () => problem('The camera stopped. Start it again.');
+    await listCameras(set.deviceId);
+    show();
+    try { await navigator.wakeLock.request('screen'); } catch {}
+  } catch (e) {
+    problem({NotAllowedError: 'Camera access is off for this page. Allow it in the browser, then try again.',
+      NotFoundError: 'No camera found on this device.', NotReadableError: 'Another app is using the camera. Close it, then try again.'}[e.name]
+      || 'The camera would not start (' + e.name + ').');
+  }
+}
+async function listCameras(current) {
+  const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  $('camera').replaceChildren(...all.map((d, i) => new Option(d.label || 'Camera ' + (i + 1), d.deviceId, false, d.deviceId === current)), new Option('Open a video', 'file'));
+}
+async function openFile(f) {
+  reset(); cam.isFile = true;
+  video.src = URL.createObjectURL(f);
+  try { await video.play(); } catch { return problem('This browser can\'t play that video. MP4 works best.'); }
+  if (!$('camera').options.length) $('camera').append(new Option('Start camera', ''));
+  for (const o of [...$('camera').options]) if (o.value === 'file' || o.value === 'now') o.remove();
+  $('camera').prepend(new Option(f.name, 'now', true, true));
+  $('camera').append(new Option('Open a video', 'file'));
+  show();
+}
+video.onended = () => { if (talk) endTalk(); };
+$('start').onclick = () => startCamera();
+$('open').onclick = () => $('file').click();
+$('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); };
+let chosen = '';
+$('camera').onfocus = () => { chosen = $('camera').value; };
+$('camera').onchange = e => {
+  const v = e.target.value;
+  if (v === 'file') { e.target.value = chosen; $('file').click(); }
+  else if (v !== 'now') startCamera(v || undefined);
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !running) return;
+  if (!cam.isFile) video.play().catch(() => {});
+  navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {});
+});
+
+/* ---------------------------------------------------------------- touch, mouse and keys */
+$('zoom').oninput = e => setZoom(Math.pow(maxZoom(), +e.target.value));
+$('in').onclick = () => setZoom(cam.zoom * 1.35);
+$('out').onclick = () => setZoom(cam.zoom / 1.35);
+$('follow').onclick = () => setFollow(!cam.follow);
+const fingers = new Map(); let pinch = null, moved = 0;
+view.onpointerdown = e => {
+  view.setPointerCapture(e.pointerId);
+  fingers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (fingers.size === 1) moved = 0;
+  if (fingers.size === 2) { const [a, b] = [...fingers.values()]; pinch = {d: dist(a, b), z: cam.zoom}; moved = 99; }
+};
+view.onpointermove = e => {
+  const f = fingers.get(e.pointerId); if (!f) return;
+  const dx = e.clientX - f.x, dy = e.clientY - f.y; f.x = e.clientX; f.y = e.clientY;
+  if (fingers.size === 2 && pinch) { const [a, b] = [...fingers.values()]; setZoom(pinch.z * dist(a, b) / Math.max(20, pinch.d)); return; }
+  moved += Math.hypot(dx, dy);
+  if (moved > 10 && digital() > 1.02) { const s = visible().s; cam.cx -= dx / s; cam.cy -= dy / s; if (cam.follow) setFollow(false); }
+};
+view.onpointerup = view.onpointercancel = e => {
+  const had = fingers.delete(e.pointerId);
+  if (fingers.size < 2) pinch = null;
+  if (!had || e.type !== 'pointerup' || fingers.size || moved > 10 || !running) return;
+  // A tap picks that person.
+  const v = visible(), r = view.getBoundingClientRect(), x = v.x + (e.clientX - r.left) / v.s, y = v.y + (e.clientY - r.top) / v.s;
+  const m = Math.min(v.w, v.h);
+  if (talk) endTalk();
+  pick = [0.2, 0.35, 0.6, 1].map(k => ({x: x - m * k / 2, y: y - m * k / 2, size: m * k}));
+  aim++; lock = face = null; shapes.length = 0; sweepAt = 0; setFollow(true);
+};
+view.addEventListener('wheel', e => { e.preventDefault(); setZoom(cam.zoom * Math.exp(-e.deltaY * 0.002)); }, {passive: false});
+addEventListener('keydown', e => {
+  if (!running || /INPUT|SELECT|BUTTON/.test(e.target.tagName)) return;
+  if (e.key === '+' || e.key === '=') $('in').click();
+  else if (e.key === '-') $('out').click();
+  else if (e.key === ' ') { e.preventDefault(); $('rec').click(); }
+});
+
+/* ---------------------------------------------------------------- the talking mouth on the start screen */
+function mouth(open) {
+  const N = 20, top = [], bot = [], itop = [], ibot = [];
+  for (let i = 0; i <= N; i++) {
+    const u = i / N * 2 - 1, x = 200 + u * 150, e = 1 - u * u;
+    const bow = 1 - 0.3 * Math.exp(-(u * u) / 0.012);
+    top.push([x, 82 - (46 * Math.pow(e, 0.85) * bow) - open * 14 * e]);
+    bot.push([x, 82 + 54 * Math.pow(e, 0.7) + open * 26 * e]);
+    const xi = 200 + u * 122;
+    itop.push([xi, 82 - 3 * e - open * 12 * e]); ibot.push([xi, 82 + 3 * e + open * 24 * e]);
+  }
+  const path = (a, b) => 'M' + [...a, ...b.reverse()].map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L') + 'Z';
+  const dots = [...top, ...bot].filter((_, i) => i % 2 === 0).map(p => '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4.5"/>').join('');
+  $('mouth').innerHTML = '<path d="' + path(top, [...bot]) + '" fill="#ff4d63"/><path d="' + path(itop, ibot) + '" fill="#1d0f14"/><g fill="#ffd8cf">' + dots + '</g>';
+}
+const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+(function talkLoop(t) {
+  if ($('intro').hidden && t) return void setTimeout(() => talkLoop(1), 600);
+  const s = (t || 0) / 1000;
+  mouth(still ? 0.5 : clamp(0.45 + 0.4 * Math.sin(s * 5.1) + 0.3 * Math.sin(s * 8.3), 0, 1) * (Math.sin(s * 0.9) > -0.6 ? 1 : 0.05));
+  if (!still) requestAnimationFrame(talkLoop);
+})(0);
+
+mesh.initialize().catch(e => { console.error(e); trackerDead = true; });
+
+/* ---------------------------------------------------------------- living on the phone */
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+if (!installed && (apple || /Android/.test(navigator.userAgent))) {
+  $('install').textContent = apple
+    ? 'Do this first: tap Share, then Add to Home Screen, and open Lip Reader from there. A download made here in Safari doesn\'t carry over.'
+    : 'To keep it like an app, open the browser menu and choose Add to Home screen.';
+  $('install').hidden = false;
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+wake();
+}
+</script>
+</body>
+</html>
