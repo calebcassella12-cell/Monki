@@ -426,8 +426,8 @@ function say(now, m = {}) {
   stage = now; ready = now === 'ready';
   $('model').hidden = ready;
   $('modeltext').textContent = {
-    starting: 'Starting', needed: 'Get the reading model to begin. It\'s 203 MB, once only, so use wifi.',
-    downloading: 'Downloading the reading model, ' + Math.round((m.progress || 0) * 100) + '% of ' + (m.mb || 203) + ' MB. Keep this open.',
+    starting: 'Starting', needed: 'Get the reading model to begin. It\'s ' + (m.mb || 221) + ' MB, once only, so use wifi.',
+    downloading: 'Downloading the reading model, ' + Math.round((m.progress || 0) * 100) + '% of ' + (m.mb || 221) + ' MB. Keep this open.',
     checking: 'Checking the download', loading: 'Loading the reading model', error: m.error}[now] || '';
   $('get').hidden = now !== 'needed' && now !== 'error';
   $('get').textContent = now === 'error' ? 'Try again' : 'Download';

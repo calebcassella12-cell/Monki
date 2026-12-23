@@ -70,3 +70,85 @@ export function beam(logp, T, V, tokens, width = 24, keep = 4) {
   }
   return out;
 }
+
+/* ---------- joint attention + CTC beam search (as in ESPnet's BatchBeamSearch, ctc weight 0.1) ---------- */
+const NEG = -Infinity;
+const lse = (a, b) => a === NEG ? b : b === NEG ? a : Math.max(a, b) + Math.log1p(Math.exp(-Math.abs(a - b)));
+
+/** CTC prefix scores for extending one prefix by each token in `cs`. r is [T][2] (ends in token, ends in blank). */
+function ctcExtend(x, T, V, r, prevLast, len, cs, eos) {
+  const K = cs.length, out = new Float64Array(K), rs = [];
+  const sum = new Float64Array(T);
+  for (let t = 0; t < T; t++) sum[t] = lse(r[2 * t], r[2 * t + 1]);
+  for (let k = 0; k < K; k++) {
+    const c = cs[k], nr = new Float64Array(2 * T).fill(NEG);
+    if (c === eos) { out[k] = sum[T - 1]; rs.push(null); continue; }
+    if (len === 0) nr[0] = x[c];
+    const phi = t => (c === prevLast && len > 0) ? r[2 * t + 1] : sum[t];
+    const start = Math.max(len, 1);
+    let psi = nr[2 * (start - 1)];
+    for (let t = start; t < T; t++) {
+      const xc = x[t * V + c], p = phi(t - 1);
+      nr[2 * t] = lse(nr[2 * (t - 1)], p) + xc;
+      nr[2 * t + 1] = lse(nr[2 * (t - 1)], nr[2 * (t - 1) + 1]) + x[t * V];
+      psi = lse(psi, p + xc);
+    }
+    out[k] = psi; rs.push(nr);
+  }
+  return {psi: out, rs};
+}
+
+/**
+ * step(ys, N, L) -> Promise<Float32Array [N*V]> runs the attention decoder on N prefixes of length L.
+ * Returns up to `keep` sentences, best first, as words with a confidence each.
+ */
+export async function attentionBeam(logp, T, V, tokens, step, {width = 10, keep = 4, ctcW = 0.1} = {}) {
+  const eos = V - 1, attW = 1 - ctcW, pre = Math.floor(width * 1.5);
+  const r0 = new Float64Array(2 * T).fill(NEG);
+  r0[1] = logp[0];
+  for (let t = 1; t < T; t++) r0[2 * t + 1] = r0[2 * (t - 1) + 1] + logp[t * V];
+  let live = [{ys: [eos], score: 0, r: r0, psi: 0, probs: []}];
+  const done = [];
+  for (let i = 0; i < T && live.length; i++) {
+    const N = live.length, L = live[0].ys.length, ys = new BigInt64Array(N * L);
+    live.forEach((h, n) => h.ys.forEach((y, j) => { ys[n * L + j] = BigInt(y); }));
+    const att = await step(ys, N, L);
+    const cand = [];
+    live.forEach((h, n) => {
+      const row = att.subarray(n * V, n * V + V);
+      // Only the decoder's favourite few tokens are worth the CTC check.
+      const idx = [];
+      for (let v = 1; v < V; v++) {
+        if (idx.length < pre) { idx.push(v); if (idx.length === pre) idx.sort((a, b) => row[b] - row[a]); continue; }
+        if (row[v] > row[idx[pre - 1]]) { let j = pre - 1; while (j > 0 && row[idx[j - 1]] < row[v]) j--; idx.splice(j, 0, v); idx.pop(); }
+      }
+      if (idx.length < pre) idx.sort((a, b) => row[b] - row[a]);
+      const cs = i === T - 1 ? [eos] : idx;
+      const {psi, rs} = ctcExtend(logp, T, V, h.r, h.ys[h.ys.length - 1], h.ys.length - 1, cs, eos);
+      cs.forEach((c, k) => {
+        const s = h.score + attW * row[c] + ctcW * (psi[k] - h.psi);
+        cand.push({h, c, s, psi: psi[k], r: rs[k], p: Math.exp(row[c])});
+      });
+    });
+    cand.sort((a, b) => b.s - a.s);
+    const next = [];
+    for (const k of cand.slice(0, width)) {
+      const hyp = {ys: [...k.h.ys, k.c], score: k.s, r: k.r, psi: k.psi, probs: [...k.h.probs, k.p]};
+      if (k.c === eos) done.push(hyp); else next.push(hyp);
+    }
+    live = next;
+    // Scores only fall as sentences grow, so stop once nothing running can beat a finished one.
+    const best = done.reduce((m, h) => Math.max(m, h.score), NEG);
+    if (live.length && live[0].score < best) break;
+  }
+  done.sort((a, b) => b.score - a.score);
+  const out = [], seen = new Set();
+  for (const h of done) {
+    const words = wordsFrom(h.ys.slice(1, -1).map((y, j) => ({tok: tokens[y], p: h.probs[j]})));
+    const key = words.map(w => w.w).join(' ');
+    if (!key || seen.has(key)) continue;
+    seen.add(key); out.push(words);
+    if (out.length === keep) break;
+  }
+  return out;
+}
